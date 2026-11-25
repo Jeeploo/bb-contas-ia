@@ -1,4 +1,4 @@
-import type { JornadaPersistida, ResultadoCalculo } from '../types';
+import type { DecisaoCheckerHistorico, JornadaPersistida, ResultadoCalculo } from '../types';
 import { listAll, request } from './client';
 import { isDevBypass } from '../config/devBypass';
 import { devJourneyMock } from './devJourneyMock';
@@ -11,8 +11,11 @@ export const api = {
     retomarJornada: () => isDevBypass() ? devJourneyMock.retomarJornada() : request<JornadaPersistida>('/documentos/jornada/atual'),
     novaFatura: (id: number) => isDevBypass() ? devJourneyMock.novaFatura() : request<void>(`/documentos/${id}/nova-fatura`, {method:'POST'}),
     calcularDocumento: (id: number) => isDevBypass() ? devJourneyMock.calcularDocumento(id) : request<ResultadoCalculo>(`/documentos/${id}/calcular-demo`, {method:'POST'}),
-    filaChecker: () => request<JornadaPersistida[]>('/documentos/jornada/checker'),
-    decidirDocumento: (id: number, decisao: 'aprovado' | 'rejeitado', observacao: string, motivo = "") => request<JornadaPersistida>(`/documentos/${id}/decisao-checker`, {method:'POST', body:JSON.stringify({decisao, observacao, motivo})}),
+    filaChecker: () => isDevBypass() ? devJourneyMock.filaChecker() : request<JornadaPersistida[]>('/documentos/jornada/checker'),
+    historicoChecker: () => isDevBypass() ? devJourneyMock.historicoChecker() : request<DecisaoCheckerHistorico[]>('/documentos/jornada/checker/historico'),
+    /** Modo DEV/demo: arquivo enviado nesta sessão, para a prévia (sem backend não há /arquivo). */
+    arquivoDemo: (id: number) => isDevBypass() ? devJourneyMock.arquivo(id) : undefined,
+    decidirDocumento: (id: number, decisao: 'aprovado' | 'rejeitado', observacao: string, motivo = "") => isDevBypass() ? devJourneyMock.decidirDocumento(id, decisao, observacao, motivo) : request<JornadaPersistida>(`/documentos/${id}/decisao-checker`, {method:'POST', body:JSON.stringify({decisao, observacao, motivo})}),
     concessionariasElegiveis: () => request<{id_concessionaria: number; nome: string; ativo: boolean}[]>('/concessionarias/elegiveis/associacao'),
     resolverConcessionaria: (id: number, id_concessionaria: number) => request<ExtracaoInteligente>(`/extracoes_inteligentes/${id}/resolver-concessionaria`, { method: 'POST', body: JSON.stringify({id_concessionaria}) }),
     revalidarExtracao: (id: number) => request<ExtracaoInteligente>(`/extracoes_inteligentes/${id}/revalidar`, { method: 'POST' }),

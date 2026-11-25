@@ -1,13 +1,16 @@
 // Mock da jornada "Pagamento de faturas" para o bypass de desenvolvimento.
 // Usado apenas pelas funções de src/api/index.ts quando isDevBypass() é true.
-// Estado em memória: recarregar a página recomeça a jornada.
+// Estado em memória: recarregar a página recomeça a jornada (e a fila do Checker).
 import { mockDelay } from '../config/devBypass';
-import type { DadoExtraido, Documento, ItemExtraido, JornadaPersistida, ProcessamentoDocumento, ResultadoCalculo } from '../types';
+import type { DadoExtraido, DecisaoCheckerHistorico, Documento, ItemExtraido, JornadaPersistida, ProcessamentoDocumento, ResultadoCalculo } from '../types';
 
 type Tipo = 'energia' | 'agua';
 const FORMATOS = ['pdf', 'jpg', 'jpeg', 'png'];
 
-let nextId = 1000;
+// Fila do Checker começa com as faturas 4 a 8 (outros Makers fictícios); 1 a 3 já foram decididas.
+let nextId = 8;
+const DEV_USUARIO = { id: 0, nome: 'Marcos Gomes', prefixo: '9090' }; // mesmo usuário de auth/devBypass.ts
+const arquivos = new Map<number, File>();
 let state: { documento: Documento; tipo: Tipo; processamento: ProcessamentoDocumento | null; calculo: ResultadoCalculo | null } | null = null;
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -43,14 +46,14 @@ const FIXTURES: Record<Tipo, { campos: [string, string][]; itens: [string, strin
   },
 };
 
-function buildProcessamento(documento: Documento, tipo: Tipo): ProcessamentoDocumento {
+function buildProcessamento(documento: Documento, tipo: Tipo, sobrescrever: Record<string, string> = {}, itensFx?: [string, string, string][]): ProcessamentoDocumento {
   const id_extracao = documento.id_documento + 5000;
   const fx = FIXTURES[tipo];
-  const campos: DadoExtraido[] = fx.campos.map(([campo, valor], i) => ({
+  const campos: DadoExtraido[] = fx.campos.map(([campo, padrao]) => [campo, sobrescrever[campo] ?? padrao]).map(([campo, valor], i) => ({
     id_dado_extraido: id_extracao * 100 + i, campo_identificado: campo, valor_extraido: valor, valor_normalizado: valor,
     nivel_confianca: '0.94', situacao_validacao: 'pendente', valor_validado: null, id_extracao,
   }));
-  const itens: ItemExtraido[] = fx.itens.map(([tipo_normalizado, descricao, valor], i) => ({
+  const itens: ItemExtraido[] = (itensFx ?? fx.itens).map(([tipo_normalizado, descricao, valor], i) => ({
     id_item_extraido: id_extracao * 100 + 50 + i, id_extracao, categoria: tipo, descricao_original: descricao, tipo_normalizado,
     quantidade: null, unidade: null, valor_unitario: null, valor, base_calculo: null, aliquota: null,
     nivel_confianca: '0.91', valor_validado: null, situacao_validacao: 'pendente',
@@ -69,7 +72,126 @@ function buildProcessamento(documento: Documento, tipo: Tipo): ProcessamentoDocu
   };
 }
 
+// ---- Fila do Checker -------------------------------------------------------------------------
+type Envio = JornadaPersistida & { processamento: ProcessamentoDocumento; calculo: ResultadoCalculo };
+
+function enviarParaFila(documento: Documento, processamento: ProcessamentoDocumento, calculo: ResultadoCalculo, maker: { id: number; nome: string }): Envio {
+  processamento.extracao.situacao_validacao = 'processamento_concluido';
+  processamento.extracao.historico_validacao_documental = [
+    ...(processamento.extracao.historico_validacao_documental ?? []),
+    { evento: 'CALCULO_DEMO', id_usuario: maker.id, usuario_nome: maker.nome, data: calculo.data_calculo, calculo },
+  ];
+  return { prefixo: DEV_USUARIO.prefixo, maker: maker.nome, documento, processamento, calculo };
+}
+
+type Pessoa = { id: number; nome: string };
+const ANA: Pessoa = { id: 101, nome: 'Ana Paula Souza' }, CARLOS: Pessoa = { id: 102, nome: 'Carlos Lima' };
+const MARCOS: Pessoa = { id: DEV_USUARIO.id, nome: DEV_USUARIO.nome }, CHECKER_DEMO: Pessoa = { id: 900, nome: 'Checker Demo' };
+
+/** Fatura fictícia já conferida pelo Maker e calculada (pronta para o Checker). */
+function seedEnvio(id: number, tipo: Tipo, maker: Pessoa, data: string, campos: Record<string, string> = {}, itens?: [string, string, string][]): Envio {
+  const documento: Documento = { id_documento: id, tipo_documento: 'fatura', formato: 'pdf', data_recebimento: data, origem: 'upload', caminho_arquivo: `fatura_${id}.pdf`, id_conta: null };
+  const p = buildProcessamento(documento, tipo, campos, itens);
+  p.campos_encontrados.forEach(c => { c.situacao_validacao = 'validada'; c.valor_validado = c.valor_normalizado ?? c.valor_extraido ?? null; });
+  p.itens_encontrados.forEach(i => { i.situacao_validacao = 'validada'; i.valor_validado = i.valor; });
+  p.extracao.historico_validacao_documental = [{ evento: 'ENVIADO_PARA_VALIDACAO', data }];
+  const valor = String(p.campos_encontrados.find(c => c.campo_identificado === 'valor_total')?.valor_validado ?? '0');
+  const calculo: ResultadoCalculo = {
+    data_calculo: data, valor_inicial: valor, valor_calculado: valor, situacao: 'validado',
+    memoria_calculo: null, id_regra: null, id_conta: null, id_extracao: p.extracao.id_extracao, origem: 'documental_demo',
+  };
+  return enviarParaFila(documento, p, calculo, maker);
+}
+
+/** Faturas fictícias aguardando o Checker (outros Makers: dá para aprovar ou devolver no modo DEV). */
+function seedFila(): Envio[] {
+  return [
+    seedEnvio(6, 'agua', ANA, '2026-11-25T12:49:00Z', { valor_total: '102.33', competencia: '2026-08', data_vencimento: '20/09/2026', consumo: '14' },
+      [['TARIFA_AGUA', 'Tarifa de água', '62.00'], ['TARIFA_ESGOTO', 'Tarifa de esgoto', '50.00']]),
+    seedEnvio(5, 'energia', CARLOS, '2026-11-24T19:12:00Z'),
+    seedEnvio(4, 'agua', ANA, '2026-11-24T13:05:00Z'),
+    seedEnvio(7, 'energia', CARLOS, '2026-11-21T14:30:00Z', { valor_total: '1498.30' },
+      [['TUSD', 'Uso do sistema de distribuição', '570.10'], ['TE', 'Energia consumida', '652.40'], ['ICMS', 'ICMS', '236.30'], ['ILUMINACAO_PUBLICA', 'Contribuição iluminação pública', '39.50']]),
+    seedEnvio(8, 'agua', ANA, '2026-11-20T12:15:00Z', { valor_total: '287.45' },
+      [['TARIFA_AGUA', 'Tarifa de água', '159.70'], ['TARIFA_ESGOTO', 'Tarifa de esgoto', '127.75']]),
+  ];
+}
+let fila: Envio[] = seedFila();
+
+// ---- Histórico de conferências (mesmo formato de GET /documentos/jornada/checker/historico) ----
+function linhaHistorico(envio: Envio, decisao: 'aprovado' | 'rejeitado', motivo: string, observacao: string, checker: Pessoa, data: string, rodada: number): DecisaoCheckerHistorico {
+  const p = envio.processamento;
+  const valor = (n: string) => { const c = p.campos_encontrados.find(f => f.campo_identificado === n); return c?.valor_validado ?? c?.valor_normalizado ?? c?.valor_extraido ?? ''; };
+  const id = p.documento.id_documento;
+  return {
+    id_documento: id, rodada, fatura: rodada > 1 ? `${id}-${String.fromCharCode(64 + rodada)}` : String(id),
+    tipo: /[aá]gua|saneamento/i.test(valor('tipo_documento')) ? 'agua' : 'energia', competencia: valor('competencia'), prefixo: envio.prefixo ?? DEV_USUARIO.prefixo,
+    valor: String(envio.calculo.valor_inicial), valor_calculado: String(envio.calculo.valor_calculado), decisao, motivo, observacao,
+    checker: checker.nome, maker: envio.maker ?? '', data_decisao: data,
+    campos: p.campos_encontrados.map(c => ({ campo: c.campo_identificado, valor: c.valor_validado ?? c.valor_normalizado ?? c.valor_extraido ?? null })),
+    itens: p.itens_encontrados.map(i => ({ id: i.id_item_extraido, tipo: i.tipo_normalizado, valor: String(i.valor_validado ?? i.valor) })),
+  };
+}
+function seedHistorico(): DecisaoCheckerHistorico[] {
+  return [
+    linhaHistorico(seedEnvio(3, 'energia', MARCOS, '2026-11-03T18:10:00Z'), 'aprovado', '', '', CHECKER_DEMO, '2026-11-04T16:45:00Z', 1),
+    // Fatura 2: devolvida (valor lido a maior), corrigida pelo Maker e autorizada na 2ª rodada (2-B).
+    linhaHistorico(seedEnvio(2, 'agua', MARCOS, '2026-10-07T09:40:00Z', { competencia: '2026-09' }), 'aprovado', '', '', CHECKER_DEMO, '2026-10-07T10:02:00Z', 2),
+    linhaHistorico(seedEnvio(2, 'agua', MARCOS, '2026-10-06T12:00:00Z', { valor_total: '318.40', competencia: '2026-09' }), 'rejeitado', 'Valor divergente',
+      'Valor total não confere com a soma dos itens da fatura.', CHECKER_DEMO, '2026-10-06T18:20:00Z', 1),
+    linhaHistorico(seedEnvio(1, 'energia', MARCOS, '2026-10-04T15:00:00Z', { valor_total: '1543.27', competencia: '2026-09' },
+      [['TUSD', 'Uso do sistema de distribuição', '586.70'], ['TE', 'Energia consumida', '672.40'], ['ICMS', 'ICMS', '245.27'], ['ILUMINACAO_PUBLICA', 'Contribuição iluminação pública', '38.90']]),
+      'aprovado', '', '', CHECKER_DEMO, '2026-10-05T14:20:00Z', 1),
+  ];
+}
+let historico: DecisaoCheckerHistorico[] = seedHistorico();
+
+/** Prefixo da demonstração: o relatório de consumo dele vem das faturas autorizadas no Checker. */
+export const PREFIXO_DEMO = DEV_USUARIO.prefixo;
+export type FaturaAutorizada = { prefixo: string; tipo: 'agua' | 'energia'; competencia: string; consumo: number; autorizadaEm: string };
+
 export const devJourneyMock = {
+  /** Consumo das faturas AUTORIZADAS pelo Checker (pendentes e devolvidas não entram). */
+  faturasAutorizadas(): FaturaAutorizada[] {
+    return historico.filter(h => h.decisao === 'aprovado').map(h => ({
+      prefixo: h.prefixo, tipo: h.tipo === 'agua' ? 'agua' : 'energia', competencia: h.competencia,
+      consumo: Number(h.campos.find(c => c.campo === 'consumo')?.valor ?? 0) || 0, autorizadaEm: h.data_decisao,
+    }));
+  },
+
+  async filaChecker(): Promise<JornadaPersistida[]> {
+    await mockDelay(400);
+    return clone(fila.filter(j => j.processamento.extracao.situacao_validacao === 'processamento_concluido'));
+  },
+
+  async historicoChecker(): Promise<DecisaoCheckerHistorico[]> {
+    await mockDelay(400);
+    return clone(historico.slice().sort((a, b) => b.data_decisao.localeCompare(a.data_decisao)));
+  },
+
+  async decidirDocumento(id: number, decisao: 'aprovado' | 'rejeitado', observacao: string, motivo: string): Promise<JornadaPersistida> {
+    await mockDelay(500);
+    const envio = fila.find(j => j.documento?.id_documento === id);
+    if (!envio || envio.processamento.extracao.situacao_validacao !== 'processamento_concluido') throw new Error('Fatura não está disponível para decisão');
+    const criador = envio.processamento.extracao.historico_validacao_documental?.find(h => h.evento === 'CALCULO_DEMO')?.id_usuario;
+    if (criador === DEV_USUARIO.id) throw new Error('O criador não pode decidir sobre a própria fatura');
+    const situacao = decisao === 'aprovado' ? 'confirmada_checker' : 'rejeitada_checker';
+    const evento = { evento: 'DECISAO_CHECKER', decisao, motivo, observacao, id_usuario: DEV_USUARIO.id, usuario_nome: DEV_USUARIO.nome, data: new Date().toISOString() };
+    for (const extracao of [envio.processamento.extracao, state?.documento.id_documento === id ? state.processamento?.extracao : undefined]) {
+      if (!extracao) continue;
+      extracao.situacao_validacao = situacao;
+      extracao.historico_validacao_documental = [...(extracao.historico_validacao_documental ?? []), evento];
+    }
+    // Devolvida: a jornada do Maker volta para correção.
+    if (decisao === 'rejeitado' && state?.documento.id_documento === id) state.calculo = null;
+    const rodada = historico.filter(h => h.id_documento === id).length + 1;
+    historico = [linhaHistorico(envio, decisao, motivo, observacao, MARCOS, evento.data, rodada), ...historico];
+    return clone(envio);
+  },
+
+  /** Arquivo enviado nesta sessão (para a prévia no Checker); faturas fictícias não têm arquivo. */
+  arquivo(id: number): File | undefined { return arquivos.get(id); },
+
   async retomarJornada(): Promise<JornadaPersistida> { return snapshot(); },
 
   async jornadaDocumento(id: number): Promise<JornadaPersistida> { requireDoc(id); return snapshot(); },
@@ -84,6 +206,7 @@ export const devJourneyMock = {
     };
     // Nome do arquivo com "agua"/"água" gera fatura de água; o resto, energia.
     state = { documento, tipo: /[aá]gua|saneamento/i.test(file.name) ? 'agua' : 'energia', processamento: null, calculo: null };
+    arquivos.set(documento.id_documento, file);
     return clone(documento);
   },
 
@@ -100,6 +223,10 @@ export const devJourneyMock = {
     const s = requireDoc(id);
     const p = s.processamento;
     if (!p) throw new Error('Modo DEV: processe o documento antes de validar.');
+    if (p.extracao.situacao_validacao === 'rejeitada_checker') {
+      p.extracao.situacao_validacao = 'em_revisao';
+      p.extracao.historico_validacao_documental = [...(p.extracao.historico_validacao_documental ?? []), { evento: 'CORRIGIDO_MAKER', usuario_nome: DEV_USUARIO.nome, data: new Date().toISOString() }];
+    }
     for (const [key, value] of Object.entries(valores)) {
       const n = Number(key.slice(1));
       const campo = p.campos_encontrados.find(c => c.id_dado_extraido === n);
@@ -128,6 +255,9 @@ export const devJourneyMock = {
       data_calculo: new Date().toISOString(), valor_inicial: valor, valor_calculado: valor, situacao: 'validado',
       memoria_calculo: null, id_regra: null, id_conta: null, id_extracao: p.extracao.id_extracao, origem: 'documental_demo',
     };
+    // Calculada = enviada ao Checker: entra no topo da fila (reenvio substitui a anterior).
+    const envio = enviarParaFila(s.documento, p, s.calculo, DEV_USUARIO);
+    fila = [clone(envio), ...fila.filter(j => j.documento?.id_documento !== id)];
     return clone(s.calculo);
   },
 

@@ -5,10 +5,10 @@ import { inteiro } from './format';
 
 const POR_PAGINA = 10;
 
-export const UNIDADE: Record<TipoConsumo, string> = { agua: 'm³', energia: 'kWh', papel: 'folhas', residuos: 'kg' };
+export const UNIDADE: Record<TipoConsumo, string> = { agua: 'm³', energia: 'kWh' };
 const dec2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** Água e resíduos com 2 casas; energia e papel inteiros. */
-export const formatarConsumo = (tipo: TipoConsumo, v: number) => (tipo === 'agua' || tipo === 'residuos' ? dec2.format(v) : inteiro(v));
+/** Água com 2 casas; energia inteira. */
+export const formatarConsumo = (tipo: TipoConsumo, v: number) => (tipo === 'agua' ? dec2.format(v) : inteiro(v));
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const data = (iso: string) => iso.split('-').reverse().join('/');

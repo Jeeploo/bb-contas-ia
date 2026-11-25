@@ -1,10 +1,31 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../../auth/AuthContext";
+import { api } from "../../api";
 import { errorMessage } from "../../api/client";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { Bell, Settings, Search, FileText, CreditCard, BarChart3, ChevronDown, ShieldCheck } from "lucide-react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Settings, Search, FileText, CreditCard, BarChart3, ChevronDown, ShieldCheck } from "lucide-react";
+import { Notificacoes } from "../notificacoes/Notificacoes";
+import { sortCheckerQueue } from "./CheckerQueue";
+import { ouvirFilaChecker } from "../../utils/checkerEventos";
+
+/** Quantidade de faturas aguardando o Checker (atualiza ao navegar e quando a fila muda). */
+function usePendenciasChecker() {
+  const { session } = useAuth();
+  const { pathname } = useLocation();
+  const [total, setTotal] = useState(0);
+  const [versao, setVersao] = useState(0);
+  useEffect(() => ouvirFilaChecker(() => setVersao(v => v + 1)), []);
+  useEffect(() => {
+    if (!session?.id_prefixo_ativo) { setTotal(0); return; }
+    let ativo = true;
+    api.filaChecker().then(f => { if (ativo) setTotal(sortCheckerQueue(f).length); }).catch(() => { /* contador é opcional */ });
+    return () => { ativo = false; };
+  }, [session?.id_prefixo_ativo, session?.usuario.id_usuario, pathname, versao]);
+  return total;
+}
 
 export function Sidebar() {
+  const pendencias = usePendenciasChecker();
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -19,7 +40,10 @@ export function Sidebar() {
           { to: "/aprovacoes", label: "Checker", Icon: ShieldCheck },
           { to: "/relatorios", label: "Relatórios", Icon: BarChart3 },
         ].map(({ to, label, Icon }) => (
-          <NavLink key={to} to={to}><Icon size={18} />{label}</NavLink>
+          <NavLink key={to} to={to}>
+            <Icon size={18} />{label}
+            {to === "/aprovacoes" && pendencias > 0 && <span className="nav-badge" aria-label={`${pendencias} pendentes`}>{pendencias}</span>}
+          </NavLink>
         ))}
       </nav>
     </aside>
@@ -57,7 +81,7 @@ export function Topbar() {
         </div>
       </div>
       <div className="header-tools">
-        <span className="header-icon" role="img" aria-label="Notificações demonstrativas" title="Notificações demonstrativas"><Bell size={22} /></span>
+        <Notificacoes />
         <span className="header-icon" role="img" aria-label="Configurações demonstrativas" title="Configurações demonstrativas"><Settings size={22} /></span>
         <div className="profile">
           <img className="avatar" src="/assets/avatar-demo.png" alt="Perfil DEMO" />

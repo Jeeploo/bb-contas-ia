@@ -1,11 +1,13 @@
-// Camada de serviço da tela "Relatórios de Consumo e Sustentabilidade".
+// Camada de serviço da tela "Relatórios de Consumo e Sustentabilidade" (água e energia).
+// Regra: só entra o consumo de faturas AUTORIZADAS pelo Checker.
 // Bypass DEV ligado → mock filtrado. Bypass DEV desligado → API real (endpoints a definir).
 import { isDevBypass } from '../config/devBypass';
 import { request } from '../api/client';
+import { PREFIXO_DEMO, devJourneyMock } from '../api/devJourneyMock';
 import { AGENCIAS, CIDADES, ESTADOS, REGIOES } from '../mocks/relatoriosMock';
 import {
   DIRETORIAS, LINHAS_CONSUMO, MESES_CONSUMO, SUPERINTENDENCIAS,
-  type TipoConsumo, type Unidade,
+  type LinhaConsumoMock, type TipoConsumo, type Unidade,
 } from '../mocks/consumoMock';
 import {
   localDaAgencia, opcoesPeriodoDe,
@@ -34,7 +36,7 @@ export interface LinhaConsumo {
   nome: string;
   ano: number;
   mes: number;
-  /** Consumo de cada tipo (água m³, energia kWh, papel folhas, resíduos kg). */
+  /** Consumo de cada tipo (água m³, energia kWh). */
   valores: Record<TipoConsumo, number>;
   superPfx: string;
   superNome: string;
@@ -76,6 +78,7 @@ export async function getRelatorioConsumo(f: FiltrosConsumo): Promise<RelatorioC
   if (f.periodo.tipo === 'intervalo') { p.set('data_inicio', f.periodo.de); p.set('data_fim', f.periodo.ate); }
   (['regiao', 'estado', 'cidade', 'agencia', 'superintendencia', 'diretoria'] as const).forEach((k) => { if (f[k]) p.set(k, f[k]); });
   // TODO: confirmar endpoint, nomes dos parâmetros e formato de resposta com o backend.
+  // O backend deve somar só faturas autorizadas pelo Checker (como /faturas e /relatorios/resumo).
   return request<RelatorioConsumo>('/relatorios/consumo?' + p.toString());
 }
 
@@ -93,12 +96,28 @@ function mesesDoPeriodo(p: Periodo): Set<string> {
   return new Set(ids.filter((id) => id >= de && id <= ate));
 }
 
+/** Linhas da agência da demonstração: soma, por competência, o consumo das faturas autorizadas
+ *  no Checker. Faturas pendentes ou devolvidas não entram; ao autorizar, o consumo aparece aqui. */
+function linhasDoChecker(): LinhaConsumoMock[] {
+  const base = LINHAS_CONSUMO.find((l) => l.agencia === PREFIXO_DEMO);
+  if (!base) return [];
+  const porMes = new Map<string, LinhaConsumoMock>();
+  devJourneyMock.faturasAutorizadas().filter((a) => a.prefixo === PREFIXO_DEMO).forEach((a) => {
+    const linha = porMes.get(a.competencia) ?? { ...base, mes: a.competencia, agua: 0, energia: 0, atualizadoEm: '' };
+    if (a.tipo === 'agua') linha.agua += Math.round(a.consumo * 100); else linha.energia += Math.round(a.consumo);
+    const dia = new Date(a.autorizadaEm).toLocaleDateString('sv-SE'); // AAAA-MM-DD no fuso local
+    if (dia > linha.atualizadoEm) linha.atualizadoEm = dia;
+    porMes.set(a.competencia, linha);
+  });
+  return [...porMes.values()];
+}
+
 function calcularMock(f: FiltrosConsumo): RelatorioConsumo {
   const meses = mesesDoPeriodo(f.periodo);
-  const soma = { agua: 0, energia: 0, papel: 0, residuos: 0 };
+  const soma = { agua: 0, energia: 0 };
   const linhas: LinhaConsumo[] = [];
 
-  LINHAS_CONSUMO.forEach((l) => {
+  [...LINHAS_CONSUMO.filter((l) => l.agencia !== PREFIXO_DEMO), ...linhasDoChecker()].forEach((l) => {
     if (!meses.has(l.mes)) return;
     const loc = localDaAgencia(l.agencia);
     if ((f.regiao && loc.regiao !== f.regiao) || (f.estado && loc.estado !== f.estado)
@@ -106,13 +125,13 @@ function calcularMock(f: FiltrosConsumo): RelatorioConsumo {
       || (f.superintendencia && l.superintendencia !== f.superintendencia)
       || (f.diretoria && l.diretoria !== f.diretoria)) return;
 
-    soma.agua += l.agua; soma.energia += l.energia; soma.papel += l.papel; soma.residuos += l.residuos;
+    soma.agua += l.agua; soma.energia += l.energia;
     const [ano, mes] = l.mes.split('-').map(Number);
     linhas.push({
       prefixo: l.agencia,
       nome: nomeAgencia.get(l.agencia) ?? l.agencia,
       ano, mes,
-      valores: { agua: l.agua / 100, energia: l.energia, papel: l.papel, residuos: l.residuos / 100 },
+      valores: { agua: l.agua / 100, energia: l.energia },
       superPfx: l.superintendencia, superNome: superPorPfx.get(l.superintendencia) ?? '',
       dirPfx: l.diretoria, dirNome: dirPorPfx.get(l.diretoria) ?? '',
       atualizadoEm: l.atualizadoEm,
@@ -121,7 +140,7 @@ function calcularMock(f: FiltrosConsumo): RelatorioConsumo {
   });
 
   return {
-    totais: { agua: soma.agua / 100, energia: soma.energia, papel: soma.papel, residuos: soma.residuos / 100 },
+    totais: { agua: soma.agua / 100, energia: soma.energia },
     linhas,
   };
 }

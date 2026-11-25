@@ -194,6 +194,35 @@ class JornadaDemoService:
         rows = [self.resposta(e.documento, e) for e in extractions if evento(e, 'CALCULO_DEMO')]
         return sorted(rows, key=lambda r: r['calculo']['data_calculo'], reverse=True)
 
+    def historico(self, contexto):
+        """Uma linha por decisão do Checker, a partir do retrato gravado em DECISAO_CHECKER.
+        Reenvios do mesmo documento recebem sufixo de rodada: 12, 12-B, 12-C..."""
+        prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
+        extractions = self.session.scalars(select(ExtracaoInteligente).where(
+            ExtracaoInteligente.id_prefixo_contexto == prefix.id_prefixo)).all()
+        por_documento = {}
+        for e in extractions:
+            for d in e.historico_validacao_documental or []:
+                if d.get('evento') == 'DECISAO_CHECKER':
+                    por_documento.setdefault(e.id_documento, []).append((e, d))
+        rows = []
+        for id_documento, decisoes in por_documento.items():
+            decisoes.sort(key=lambda item: item[1].get('data') or '')
+            for rodada, (e, d) in enumerate(decisoes):
+                campos = {c.get('campo'): c.get('valor') for c in d.get('campos') or []}
+                calculo = d.get('calculo') or {}
+                maker = self.session.get(Usuario, e.documento.id_usuario_contexto) if e.documento.id_usuario_contexto else None
+                rows.append(dict(
+                    id_documento=id_documento, rodada=rodada + 1,
+                    fatura=str(id_documento) + ('' if rodada == 0 else '-' + chr(ord('A') + min(rodada, 25))),
+                    tipo='energia' if 'ENERGIA' in str(campos.get('tipo_documento') or '').upper() else 'agua',
+                    competencia=campos.get('competencia') or '', prefixo=prefix.codigo_prefixo,
+                    valor=calculo.get('valor_inicial'), valor_calculado=calculo.get('valor_calculado'),
+                    decisao=d.get('decisao'), motivo=d.get('motivo') or '', observacao=d.get('observacao') or '',
+                    checker=d.get('usuario_nome') or '', maker=maker.nome if maker else '', data_decisao=d.get('data'),
+                    campos=d.get('campos') or [], itens=d.get('itens') or []))
+        return sorted(rows, key=lambda r: r['data_decisao'] or '', reverse=True)
+
     def decidir(self, document_id, contexto, decisao, observacao, motivo=""):
         try:
             document, extraction, _ = self.obter(document_id, contexto)

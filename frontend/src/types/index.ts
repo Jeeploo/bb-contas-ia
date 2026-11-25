@@ -204,3 +204,12 @@ export interface AuthSession {
 export interface JornadaPersistida { prefixo?: string; maker?: string; documento: Documento | null; processamento: ProcessamentoDocumento | null; calculo: ResultadoCalculo | null }
 
 export type ResultadoCalculo = Calculo | (Omit<Calculo, "id_calculo" | "id_conta" | "id_regra"> & { id_regra: number | null; id_calculo?: never; id_conta: number | null; id_extracao: number; origem: "documental_demo" });
+
+/** Uma decisão do Checker (GET /documentos/jornada/checker/historico). fatura = id do documento,
+ *  com sufixo de rodada nos reenvios ("12-B"). campos/itens = retrato gravado na decisão. */
+export interface DecisaoCheckerHistorico {
+    id_documento: number; rodada: number; fatura: string; tipo: string; competencia: string; prefixo: string;
+    valor: string | null; valor_calculado: string | null; decisao: string; motivo: string; observacao: string;
+    checker: string; maker: string; data_decisao: string;
+    campos: { campo: string; valor: string | null }[]; itens: { id: number; tipo: string; valor: string }[];
+}

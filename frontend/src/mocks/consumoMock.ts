@@ -2,12 +2,13 @@
 // Usados apenas com o bypass DEV ligado (ver services/consumoService.ts).
 // Mesmas regiões/estados/cidades/agências de relatoriosMock.ts.
 //
-// Água e resíduos ficam em CENTÉSIMOS (m³ e kg) para somas exatas. Os totais
-// nacionais de cada mês são fixos e distribuídos entre as agências; sem filtro,
-// em Out/2026: água 759,87 m³ • energia 1.726.450 kWh • papel 8.420 folhas • resíduos 284,32 kg.
+// Água fica em CENTÉSIMOS de m³ para somas exatas. Os totais nacionais de cada mês são
+// fixos e distribuídos entre as agências. Representam faturas JÁ AUTORIZADAS pelo Checker.
+// A agência da demonstração (9090) não usa estes números: o relatório monta os dados dela
+// com as faturas autorizadas no Checker (ver consumoService.ts).
 import { AGENCIAS, CIDADES, ESTADOS, MESES, distribuir, type Mes } from './relatoriosMock';
 
-export type TipoConsumo = 'agua' | 'energia' | 'papel' | 'residuos';
+export type TipoConsumo = 'agua' | 'energia';
 
 export interface Unidade { pfx: string; nome: string }
 
@@ -54,19 +55,15 @@ export const MESES_CONSUMO: Mes[] = MESES.slice(-6);
 const TOTAIS: Record<TipoConsumo, number[]> = {
   agua: [72310, 73845, 77120, 79064, 79070, 75987], // centésimos de m³
   energia: [1638200, 1702330, 1768410, 1810950, 1821150, 1726450], // kWh
-  papel: [7910, 8045, 8230, 8310, 8380, 8420], // folhas
-  residuos: [27105, 27630, 28890, 29410, 29055, 28432], // centésimos de kg
 };
-const FASE: Record<TipoConsumo, number> = { agua: 0.5, energia: 1.5, papel: 2.5, residuos: 3.5 };
+const FASE: Record<TipoConsumo, number> = { agua: 0.5, energia: 1.5 };
 
 export interface LinhaConsumoMock {
   agencia: string;
   mes: string; // AAAA-MM
-  /** Água e resíduos em centésimos; energia e papel em unidades. */
+  /** Água em centésimos de m³; energia em kWh. */
   agua: number;
   energia: number;
-  papel: number;
-  residuos: number;
   superintendencia: string; // pfx
   diretoria: string; // pfx
   atualizadoEm: string; // AAAA-MM-DD
@@ -91,7 +88,7 @@ function gerar(): LinhaConsumoMock[] {
       linhas.push({
         agencia: ag.id,
         mes: mes.id,
-        agua: por.agua[a], energia: por.energia[a], papel: por.papel[a], residuos: por.residuos[a],
+        agua: por.agua[a], energia: por.energia[a],
         superintendencia: SUPER_POR_UF[uf],
         diretoria: DIRETORIA_POR_REGIAO[regiaoDaUf.get(uf)!],
         atualizadoEm: `${prox}-${String(3 + (a % 10)).padStart(2, '0')}`,

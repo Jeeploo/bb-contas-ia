@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Droplet, FileText, Leaf, Recycle, Zap } from 'lucide-react';
+import { Droplet, Leaf, Zap } from 'lucide-react';
 import { BotaoFiltrar, CampoPeriodo, CamposLocal, PainelFiltros, usePainelFiltros } from '../components/relatorios/PainelFiltros';
 import { SearchSelect } from '../components/relatorios/SearchSelect';
 import { ConsumoTabela, UNIDADE, formatarConsumo } from '../components/relatorios/ConsumoTabela';
@@ -20,8 +20,6 @@ type IconType = ComponentType<{ size?: number; strokeWidth?: number; 'aria-hidde
 const TIPOS: { tipo: TipoConsumo; rotulo: [string, string]; nome: string; Icon: IconType }[] = [
   { tipo: 'agua', rotulo: ['Consumo de', 'água'], nome: 'Água', Icon: Droplet },
   { tipo: 'energia', rotulo: ['Consumo de', 'energia'], nome: 'Energia', Icon: Zap },
-  { tipo: 'papel', rotulo: ['Consumo de', 'papel'], nome: 'Papel', Icon: FileText },
-  { tipo: 'residuos', rotulo: ['Consumo de', 'resíduos'], nome: 'Resíduos', Icon: Recycle },
 ];
 const TIPO_PADRAO: TipoConsumo = 'agua';
 
@@ -114,7 +112,7 @@ export function RelatoriosConsumo() {
       <div className="page-title payment-title">
         <div>
           <h1><Leaf className="rel-title-icon rc-leaf" aria-hidden="true" />Relatórios de Consumo e Sustentabilidade</h1>
-          <p>Acompanhe os dados de consumo e o impacto ambiental da sua agência.</p>
+          <p>Acompanhe o consumo de água e energia da sua agência. Só entram faturas autorizadas pelo Checker.</p>
         </div>
         <BotaoFiltrar painel={painel} ativos={contarAtivos(aplicado)} disabled={!opcoes} />
       </div>

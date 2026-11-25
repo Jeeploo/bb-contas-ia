@@ -8,6 +8,7 @@ import { DemoAccess } from "./pages/DemoAccess";
 import { Aprovacoes } from "./pages/Aprovacoes";
 import { PaymentJourney } from "./pages/PaymentJourney";
 import { InvoiceHistory } from "./pages/InvoiceHistory";
+import { BoasVindas } from "./pages/BoasVindas";
 import "./styles.css";
 import "./visual.css";
 import { Relatorios } from "./pages/Relatorios";
@@ -21,9 +22,10 @@ function App() {
       <Routes>
         <Route
           path="/"
-          element={session ? <Navigate to="/pagamentos" replace /> : <DemoAccess />}
+          element={session ? <Navigate to="/inicio" replace /> : <DemoAccess />}
         />
         <Route element={session ? <AppShell /> : <Navigate to="/" replace />}>
+          <Route path="inicio" element={<BoasVindas />} />
           <Route path="pagamentos" element={<PaymentJourney />} />
           <Route path="aprovacoes" element={<Aprovacoes />} />
           <Route path="faturas" element={<InvoiceHistory />} />
@@ -33,7 +35,7 @@ function App() {
         </Route>
         <Route
           path="*"
-          element={<Navigate to={session ? "/pagamentos" : "/"} replace />}
+          element={<Navigate to={session ? "/inicio" : "/"} replace />}
         />
       </Routes>
     </BrowserRouter>

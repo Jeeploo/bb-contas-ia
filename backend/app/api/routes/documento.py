@@ -78,6 +78,13 @@ def fila_checker(session: DatabaseSession, contexto=Depends(get_contexto_operaci
     return JornadaDemoService(session).fila(contexto)
 
 
+@router.get('/jornada/checker/historico')
+def historico_checker(session: DatabaseSession, contexto=Depends(get_contexto_operacional)):
+    """Decisões do Checker no prefixo (autorizadas e devolvidas), da mais recente para a mais antiga."""
+    from app.services.jornada_demo import JornadaDemoService
+    return JornadaDemoService(session).historico(contexto)
+
+
 @router.get('/{id_documento}/jornada', response_model=JornadaRead)
 def jornada_documento(id_documento: int, session: DatabaseSession, contexto=Depends(get_contexto_operacional)):
     from app.services.jornada_demo import JornadaDemoService

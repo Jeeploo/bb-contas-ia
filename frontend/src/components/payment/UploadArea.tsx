@@ -45,7 +45,7 @@ export function UploadArea({
           }}
         />
         <small>
-          Leitura inteligente de PDF e imagens.
+          Leitura inteligente de PDF e imagens. Após a leitura, você segue direto para o resumo.
         </small>
       </div>
       {error && (

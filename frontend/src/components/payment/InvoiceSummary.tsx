@@ -270,7 +270,7 @@ export function ConfirmationCard({
   return (
     <section className="card confirmation">
       <div className="success-icon">✓</div>
-      <h2>Processamento concluído</h2>
+      <h2>{situacao === "confirmada_checker" ? "Fatura confirmada pelo Checker" : "Fatura enviada ao Checker"}</h2>
       <p>{situacao === "confirmada_checker" ? "Confirmação final registrada pelo Checker." : situacao === "rejeitada_checker" ? "Fatura rejeitada pelo Checker. Consulte a decisão na área Checker." : "Fatura pronta para conferência e confirmação final pelo Checker."}</p>
       <p>Esta demonstração não realiza pagamento bancário.</p>
       <InvoiceSummary
