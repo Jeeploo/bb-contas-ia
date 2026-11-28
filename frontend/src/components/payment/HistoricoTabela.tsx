@@ -93,7 +93,8 @@ function exportarCsv(linhas: LinhaHistorico[], config: ConfigHistorico) {
   URL.revokeObjectURL(url);
 }
 
-function Detalhe({ h, config }: { h: LinhaHistorico; config: ConfigHistorico }) {
+/** Documento, decisão e dados conferidos de uma decisão do Checker (também usado em CheckerPainel). */
+export function DetalheDecisao({ h, config }: { h: LinhaHistorico; config: ConfigHistorico }) {
   const arquivo = api.arquivoDemo(h.id_documento);
   return (
     <div className="checker-analise" role="region" aria-label={`Detalhes da fatura ${h.fatura}`}>
@@ -191,7 +192,7 @@ export function HistoricoTabela({ linhas, carregando, erro, config, buscaInicial
                     </button>
                   </td>
                 </tr>,
-                aberto && <tr key={`${h.chave}-detalhe`} className="checker-detalhe" id={id}><td colSpan={COLUNAS}><Detalhe h={h} config={config} /></td></tr>,
+                aberto && <tr key={`${h.chave}-detalhe`} className="checker-detalhe" id={id}><td colSpan={COLUNAS}><DetalheDecisao h={h} config={config} /></td></tr>,
               ];
             })}
             {carregando && !linhas && <tr><td colSpan={COLUNAS} className="checker-vazio" role="status">Carregando histórico…</td></tr>}

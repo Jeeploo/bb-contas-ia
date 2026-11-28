@@ -8,7 +8,7 @@ import { useResource } from '../ui';
 import { ouvirFilaChecker } from '../../utils/checkerEventos';
 import { HistoricoTabela, linhasDeDecisoes, type ConfigHistorico } from './HistoricoTabela';
 
-const CONFIG_CHECKER: ConfigHistorico = {
+export const CONFIG_CHECKER: ConfigHistorico = {
   filtro: { rotulo: 'Decisão', todas: 'Todas', opcoes: [{ situacao: 'aprovado', rotulo: 'Autorizadas' }, { situacao: 'rejeitado', rotulo: 'Devolvidas' }] },
   selo: { aprovado: 'Autorizada', rejeitado: 'Devolvida ao Maker' },
   colunaSituacao: 'Decisão', colunaData: 'Data da decisão', colunaIcone: 'Status', arquivoCsv: 'historico-conferencias',

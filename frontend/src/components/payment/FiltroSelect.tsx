@@ -5,8 +5,10 @@ import { Check } from 'lucide-react';
 
 export type OpcaoFiltro<T extends string> = { valor: T; rotulo: string; icone?: ReactNode };
 
-export function FiltroSelect<T extends string>({ rotulo, valor, opcoes, onChange }: {
+export function FiltroSelect<T extends string>({ rotulo, valor, opcoes, onChange, icone }: {
   rotulo: string; valor: T; opcoes: OpcaoFiltro<T>[]; onChange: (valor: T) => void;
+  /** Ícone opcional à esquerda do valor, dentro do botão. */
+  icone?: ReactNode;
 }) {
   const [aberto, setAberto] = useState(false);
   const raiz = useRef<HTMLDivElement>(null);
@@ -41,7 +43,12 @@ export function FiltroSelect<T extends string>({ rotulo, valor, opcoes, onChange
       <button ref={botao} type="button" className={`filtro-botao${aberto ? ' is-open' : ''}`} aria-haspopup="listbox" aria-expanded={aberto}
         aria-labelledby={`${id}-rotulo ${id}-valor`} onClick={() => setAberto(a => !a)}
         onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setAberto(true); } }}>
-        <span id={`${id}-valor`}>{atual?.rotulo}</span>
+        {icone ? (
+          <span className="filtro-valor">
+            <span className="filtro-botao-icone" aria-hidden="true">{icone}</span>
+            <span id={`${id}-valor`}>{atual?.rotulo}</span>
+          </span>
+        ) : <span id={`${id}-valor`}>{atual?.rotulo}</span>}
         <span className="filtro-seta" aria-hidden="true" />
       </button>
       {aberto && (

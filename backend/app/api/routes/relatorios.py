@@ -34,7 +34,9 @@ def aprovadas(session, contexto, id_prefixo=None, tipo=None, data_inicio=None, d
             id_prefixo=prefix.id_prefixo, prefixo=prefix.codigo_prefixo,
             valor=calc['calculo']['valor_calculado'], consumo=fields.get('consumo') or '0',
             solicitado_por=maker.nome if maker else '', confirmado_por=checker.nome if checker else '',
-            data_confirmacao=decision['data']))
+            data_confirmacao=decision['data'],
+            # Tela Faturas: código da fatura (UF + número) e selo "Vence em N dias".
+            uf=str(fields.get('uf') or '').upper(), data_vencimento=fields.get('data_vencimento') or None))
     return sorted(rows, key=lambda r: r['data_confirmacao'], reverse=True)
 
 

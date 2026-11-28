@@ -35,6 +35,14 @@ export function saveDevSession(session: AuthSession | null) {
   } catch { /* storage indisponível: sessão fica só em memória */ }
 }
 
+/** Data local (AAAA-MM-DD) daqui a n dias: o vencimento fictício acompanha o dia atual. */
+function diaRelativo(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+const haDias = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
 // Respostas fictícias para as páginas internas mostrarem layout preenchido.
 export function devMockResponse(path: string, method: string): unknown {
   const p = path.split('?')[0];
@@ -43,10 +51,12 @@ export function devMockResponse(path: string, method: string): unknown {
   if (p === '/auth/config') return { demo_mode: false };
   if (p === '/documentos/jornada/atual') return { documento: null, processamento: null, calculo: null };
   if (p === '/documentos/jornada/checker') return [];
+  // Datas relativas a hoje: o filtro padrão (últimos 30 dias) mostra as 4 e os selos ficam em 5/12/18/22 dias.
   if (p === '/faturas') return [
-    { id_fatura: 1, tipo: 'energia', competencia: '2026-09', prefixo: 'Prefixo 9090', valor: '1543.27', solicitado_por: 'Marcos Gomes', confirmado_por: 'Checker Demo', data_confirmacao: '2026-10-05T14:20:00Z', status: 'em_processamento' },
-    { id_fatura: 2, tipo: 'agua', competencia: '2026-09', prefixo: 'Prefixo 9090', valor: '312.90', solicitado_por: 'Marcos Gomes', confirmado_por: 'Checker Demo', data_confirmacao: '2026-10-07T10:02:00Z', status: 'validada' },
-    { id_fatura: 3, tipo: 'energia', competencia: '2026-10', prefixo: 'Prefixo 9090', valor: '1610.45', solicitado_por: 'Marcos Gomes', confirmado_por: 'Checker Demo', data_confirmacao: '2026-11-04T16:45:00Z', status: 'revisao_necessaria' },
+    { id_fatura: 126, uf: 'PE', tipo: 'agua', competencia: '2026-10', prefixo: 'Prefixo 9090', valor: '318.40', solicitado_por: 'Marcos Gomes', confirmado_por: 'Checker Demo', data_confirmacao: haDias(2), data_vencimento: diaRelativo(5), status: 'revisao_necessaria' },
+    { id_fatura: 225, uf: 'PE', tipo: 'energia', competencia: '2026-10', prefixo: 'Prefixo 9090', valor: '1543.27', solicitado_por: 'Marcos Gomes', confirmado_por: 'Checker Demo', data_confirmacao: haDias(4), data_vencimento: diaRelativo(12), status: 'em_processamento' },
+    { id_fatura: 326, uf: 'PE', tipo: 'energia', competencia: '2026-10', prefixo: 'Prefixo 9090', valor: '1610.45', solicitado_por: 'Marcos Gomes', confirmado_por: 'Checker Demo', data_confirmacao: haDias(8), data_vencimento: diaRelativo(18), status: 'validada' },
+    { id_fatura: 226, uf: 'PE', tipo: 'agua', competencia: '2026-10', prefixo: 'Prefixo 9090', valor: '312.90', solicitado_por: 'Marcos Gomes', confirmado_por: 'Checker Demo', data_confirmacao: haDias(12), data_vencimento: diaRelativo(22), status: 'validada' },
   ];
   if (p === '/relatorios/resumo') return {
     valor_total: '3466.62', quantidade: 3, energia: '3153.72', agua: '312.90',

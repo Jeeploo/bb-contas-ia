@@ -44,5 +44,5 @@ export const api = {
     decidir: (id_ordem: number, decisao: 'aprovado' | 'rejeitado', observacao: string) => request<Aprovacao>('/aprovacoes', { method: 'POST', body: JSON.stringify({ id_ordem, decisao, observacao: observacao || null, data_hora: new Date().toISOString() }) }),
 };
 
-export interface FaturaAprovada { id_fatura: number; tipo: string; competencia: string; prefixo: string; valor: string; solicitado_por: string; confirmado_por: string; data_confirmacao: string; /** Opcional: o backend atual não envia (só lista confirmadas). Ver getStatusFatura. */ status?: string }
+export interface FaturaAprovada { id_fatura: number; tipo: string; competencia: string; prefixo: string; valor: string; solicitado_por: string; confirmado_por: string; data_confirmacao: string; /** Opcional: o backend atual não envia (só lista confirmadas). Ver getStatusFatura. */ status?: string; /** UF da fatura (compõe o código, ex.: PE000126). */ uf?: string; /** AAAA-MM-DD. */ data_vencimento?: string | null }
 export interface Relatorio { valor_total: string; quantidade: number; energia: string; agua: string; mensal: {competencia: string; valor: string; energia: string; agua: string}[]; prefixos: {prefixo: string; valor: string}[] }

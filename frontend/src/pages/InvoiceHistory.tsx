@@ -1,27 +1,107 @@
+// Tela Faturas: filtros (período, ano, status, busca) aplicados em "Filtrar" e tabela com
+// pendências primeiro (revisão necessária → em processamento → validadas) e, em cada grupo,
+// o vencimento mais próximo primeiro.
 import { useSearchParams } from 'react-router-dom';
-import { useMemo, useState } from 'react';
-import { Droplet, Zap } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Calendar, Layers } from 'lucide-react';
 import { api } from '../api';
 import { useResource, money } from '../components/ui';
-import { StatusBadge, getStatusFatura } from '../components/faturas/StatusFatura';
-import { HistoricoFaturas } from '../components/payment/HistoricoConferencias';
+import { StatusBadge, getStatusFatura, type StatusFatura } from '../components/faturas/StatusFatura';
+import { Vencimento, codigoFatura, dataVencimento } from '../components/faturas/Vencimento';
+import { BarraFiltros, PERIODOS, anoAtual, noPeriodoEAno, opcoesAno, type Periodo } from '../components/filtros/BarraFiltros';
+import { FiltroSelect, type OpcaoFiltro } from '../components/payment/FiltroSelect';
+import { TipoFatura } from '../components/payment/CheckerQueue';
 import './faturas.css';
+
+type FiltroStatus = StatusFatura['id'] | 'todos';
+interface Filtros { periodo: Periodo; ano: string; status: FiltroStatus; busca: string }
+
+const COLUNAS = ['Status', 'Fatura', 'Tipo', 'Prefixo', 'Valor', 'Solicitado por', 'Confirmado por', 'Vencimento'];
+const STATUS: OpcaoFiltro<FiltroStatus>[] = [
+  { valor: 'todos', rotulo: 'Todos' },
+  { valor: 'revisao_necessaria', rotulo: 'Revisão necessária' },
+  { valor: 'em_processamento', rotulo: 'Em processamento' },
+  { valor: 'validada', rotulo: 'Validada' },
+];
+const PRIORIDADE: Record<StatusFatura['id'], number> = { revisao_necessaria: 0, em_processamento: 1, desconhecido: 2, validada: 3 };
+
 const tipoLabel = (tipo: string) => tipo === 'agua' ? 'Água' : 'Energia';
 const prefixoNumero = (prefixo: string) => prefixo.match(/\d+/)?.[0] ?? prefixo;
-const iconStyle = { verticalAlign: 'middle', marginRight: 6, flexShrink: 0 } as const;
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const COLUNAS = ['Status', 'Fatura', 'Tipo', 'Competência', 'Prefixo', 'Valor', 'Solicitado por', 'Confirmado por', 'Data da confirmação'];
+
+/** Filtros iniciais; a busca do topo (?busca=) procura em todo o período. */
+const filtrosIniciais = (busca: string): Filtros => busca
+  ? { periodo: 'todos', ano: 'todos', status: 'todos', busca }
+  : { periodo: '30d', ano: anoAtual(), status: 'todos', busca: '' };
+
 export function InvoiceHistory() {
   const r = useResource(api.faturas);
   const [params] = useSearchParams();
-  const [search, setSearch] = useState(params.get('busca') ?? '');
-  // Mais recente → mais antiga, pela data da confirmação.
-  const ordenadas = useMemo(() => r.data?.map(c => ({ ...c, statusInfo: getStatusFatura(c.status) }))
-    .sort((a, b) => new Date(b.data_confirmacao).getTime() - new Date(a.data_confirmacao).getTime()), [r.data]);
-  const termo = semAcento(search);
-  const rows = ordenadas?.filter(c => semAcento(`${c.statusInfo.label} ${c.tipo} ${tipoLabel(c.tipo)} ${c.competencia} ${c.prefixo} ${c.solicitado_por}`).includes(termo));
-  return <><div className="page-title"><h1>Faturas</h1><p>Histórico de faturas confirmadas pelo Checker, da mais recente para a mais antiga.</p></div><section className="card"><label>Buscar fatura<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Tipo, competência, prefixo ou Maker" /></label>{r.loading && <p role="status">Carregando…</p>}{r.error && <p role="alert">{r.error}<button onClick={r.reload}>Tentar novamente</button></p>}<div className="table-wrap faturas-table"><table><thead><tr>{COLUNAS.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{rows?.map(c => <tr key={c.id_fatura}><td><StatusBadge status={c.statusInfo} /></td><td>{c.id_fatura}</td><td>{c.tipo === 'agua' ? <Droplet size={16} color="#1E6FD9" aria-hidden="true" style={iconStyle} /> : <Zap size={16} color="#F5C400" fill="#F5C400" aria-hidden="true" style={iconStyle} />}<span style={{ verticalAlign: 'middle' }}>{tipoLabel(c.tipo)}</span></td><td>{c.competencia}</td><td>{prefixoNumero(c.prefixo)}</td><td>{money(c.valor)}</td><td>{c.solicitado_por}</td><td>{c.confirmado_por}</td><td>{new Date(c.data_confirmacao).toLocaleString('pt-BR')}</td></tr>)}</tbody></table></div>{!r.loading && !r.error && !rows?.length && <p>Nenhuma fatura aprovada encontrada.</p>}</section>
-    {/* Histórico no mesmo formato do Checker, com filtro "Status" no lugar de "Decisão". */}
-    <h2 className="checker-secao-titulo" id="historico-faturas-titulo">Histórico de faturas</h2>
-    <HistoricoFaturas /></>;
+  const buscaUrl = params.get('busca') ?? '';
+  // Rascunho = o que está nos campos; filtros = o que foi aplicado em "Filtrar".
+  const [rascunho, setRascunho] = useState(() => filtrosIniciais(buscaUrl));
+  const [filtros, setFiltros] = useState(rascunho);
+  useEffect(() => {
+    if (!buscaUrl) return;
+    const f = filtrosIniciais(buscaUrl);
+    setRascunho(f);
+    setFiltros(f);
+  }, [buscaUrl]);
+  const alterar = (p: Partial<Filtros>) => setRascunho(f => ({ ...f, ...p }));
+
+  const linhas = useMemo(() => (r.data ?? []).map(f => ({
+    ...f, statusInfo: getStatusFatura(f.status), codigo: codigoFatura(f.uf, f.id_fatura),
+    vencimento: dataVencimento(f.data_vencimento), confirmacao: new Date(f.data_confirmacao),
+  })), [r.data]);
+  const anos = useMemo(() => opcoesAno(linhas.map(l => l.confirmacao)), [linhas]);
+
+  const visiveis = useMemo(() => {
+    const termo = semAcento(filtros.busca.trim());
+    return linhas
+      .filter(l => noPeriodoEAno(l.confirmacao, filtros.periodo, filtros.ano)
+        && (filtros.status === 'todos' || l.statusInfo.id === filtros.status)
+        && (!termo || semAcento([l.codigo, l.id_fatura, tipoLabel(l.tipo), l.competencia, prefixoNumero(l.prefixo),
+          l.solicitado_por, l.confirmado_por, l.statusInfo.label].join(' ')).includes(termo)))
+      .sort((a, b) => PRIORIDADE[a.statusInfo.id] - PRIORIDADE[b.statusInfo.id]
+        || (a.vencimento?.getTime() ?? Infinity) - (b.vencimento?.getTime() ?? Infinity)
+        || b.confirmacao.getTime() - a.confirmacao.getTime());
+  }, [linhas, filtros]);
+
+  return <>
+    <div className="page-title">
+      <h1>Faturas</h1>
+      <p>Faturas enviadas pelo Checker, com priorização de pendências e revalidações.</p>
+    </div>
+
+    <BarraFiltros rotulo="Filtrar faturas" busca={rascunho.busca} onBusca={busca => alterar({ busca })} onFiltrar={() => setFiltros(rascunho)}>
+      <FiltroSelect rotulo="Período" icone={<Calendar size={18} />} valor={rascunho.periodo} opcoes={PERIODOS} onChange={periodo => alterar({ periodo })} />
+      <FiltroSelect rotulo="Ano" icone={<Calendar size={18} />} valor={rascunho.ano} opcoes={anos} onChange={ano => alterar({ ano })} />
+      <FiltroSelect rotulo="Status" icone={<Layers size={18} />} valor={rascunho.status} opcoes={STATUS} onChange={status => alterar({ status })} />
+    </BarraFiltros>
+
+    <section className="card faturas-lista" aria-label="Lista de faturas">
+      {r.loading && <p role="status">Carregando…</p>}
+      {r.error && <p role="alert">{r.error}<button onClick={r.reload}>Tentar novamente</button></p>}
+      <div className="table-wrap faturas-table">
+        <table>
+          <thead><tr>{COLUNAS.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
+          <tbody>
+            {visiveis.map(f => (
+              <tr key={f.id_fatura}>
+                <td><StatusBadge status={f.statusInfo} /></td>
+                <td className="fatura-codigo">{f.codigo}</td>
+                <td><TipoFatura agua={f.tipo === 'agua'} tipo={tipoLabel(f.tipo)} /></td>
+                <td>{prefixoNumero(f.prefixo)}</td>
+                <td>{money(f.valor)}</td>
+                <td>{f.solicitado_por}</td>
+                <td>{f.confirmado_por}</td>
+                <td><Vencimento data={f.vencimento} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!r.loading && !r.error && !visiveis.length && <p className="faturas-vazio">Nenhuma fatura encontrada com esses filtros.</p>}
+    </section>
+  </>;
 }

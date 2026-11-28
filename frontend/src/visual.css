@@ -14,17 +14,6 @@
   position: relative;
   overflow: hidden;
 }
-.sidebar::after {
-  content: "";
-  position: absolute;
-  width: 280px;
-  height: 420px;
-  left: -46px;
-  bottom: -45px;
-  background: url('/assets/bb-symbol.png') center / 255px repeat-y;
-  opacity: .065;
-  pointer-events: none;
-}
 .sidebar .brand {
   position: relative;
   z-index: 1;
@@ -325,7 +314,6 @@ main { width: 100%; max-width: 1360px; padding: 26px 38px 32px; }
 }
 @media (max-width: 640px) {
   .sidebar { width: 100%; min-height: auto; padding: 12px 16px; }
-  .sidebar::after { content: none; }
   .sidebar .brand { min-height: 0; flex-direction: row; gap: 8px; padding: 0 0 10px; }
   .sidebar .brand img { width: 42px; height: 38px; }
   .sidebar .brand strong { font-size: 16px; }
@@ -371,6 +359,72 @@ main { width: 100%; max-width: 1360px; padding: 26px 38px 32px; }
 /* Pagamento de faturas: título com "Nova fatura" à direita e conteúdo em largura total. */
 .payment-title { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 main:has(.payment-title) { max-width: none; }
+/* Pagamento de faturas: sem subtítulo, as etapas sobem para logo abaixo do título. */
+.journey-title { margin-bottom: 10px; }
+/* Barra de filtros (Faturas e Checker): 3 seletores, busca e "Filtrar" na mesma linha. */
+.card.filtros-barra {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr)) minmax(220px, 2fr) auto;
+  gap: 16px 22px;
+  align-items: end;
+  margin-bottom: 14px;
+  padding: 20px 24px 22px;
+}
+.filtros-barra .filtro-rotulo { color: #33445c; font-size: 14px; font-weight: 500; }
+.filtros-barra button.filtro-botao { min-height: 46px; padding: 0 14px; border-radius: 6px; font-size: 14px; }
+.filtro-valor { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.filtro-valor > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filtro-botao-icone { display: inline-flex; flex: none; color: #33445c; }
+/* Seta em "v" no lugar do triângulo. */
+.filtros-barra .filtro-seta {
+  width: 8px; height: 8px; margin-right: 2px;
+  border: solid #1c2b45; border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.filtros-busca { position: relative; display: block; }
+.filtros-busca svg { position: absolute; top: 50%; left: 14px; transform: translateY(-50%); color: #5e6c80; pointer-events: none; }
+.filtros-barra .filtros-busca input { min-height: 46px; margin: 0; padding: 0 14px 0 42px; border-radius: 6px; font-size: 14px; font-weight: 400; }
+.filtros-barra .filtros-botao {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 46px; padding: 0 30px; border-radius: 6px;
+  background: #1f4fc4; border-color: #1f4fc4; color: #fff; font-size: 15px; font-weight: 600;
+}
+.filtros-barra .filtros-botao:hover { background: #183fa0; border-color: #183fa0; }
+@media (max-width: 1200px) {
+  .card.filtros-barra { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .filtros-barra .filtro-busca { grid-column: 1 / 3; }
+}
+@media (max-width: 640px) {
+  .card.filtros-barra { grid-template-columns: 1fr; }
+  .filtros-barra .filtro-busca { grid-column: auto; }
+}
+
+/* Código da fatura (PE000126) e selo de vencimento (Faturas e Checker). */
+td.fatura-codigo { font-weight: 700; color: #1c2b45; }
+.vencimento {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 14px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.vencimento svg { flex: none; }
+.vencimento--urgente { background: #fde4e4; color: #c62828; }
+.vencimento--atencao { background: #fff1cc; color: #8a5a00; }
+.vencimento--ok { background: #e3f6e8; color: #1e7b34; }
+.vencimento--neutro { background: #eef1f5; color: #4a5a70; font-weight: 600; }
+.vencimento-vazio { color: #8a96a8; }
+
+/* Checker: coluna "Ação" e rodapé com total e exportação. */
+.checker-tabela th.checker-acao-titulo { text-align: center; }
+.checker-tabela td.checker-acao { text-align: center; }
+.checker-rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 6px; }
+.checker-contagem { display: inline-flex; align-items: center; gap: 8px; color: #4a5a70; font-size: 13px; }
+.checker-rodape button.checker-exportar { position: static; gap: 8px; font-size: 14px; }
+
+/* Popup "Fatura enviada para validação" (substitui a tela de confirmação). */
+dialog.envio-popup { width: min(340px, calc(100% - 32px)); padding: 28px 28px 22px; text-align: center; border: 0; box-shadow: 0 12px 32px rgba(16, 40, 80, .16); }
+.envio-popup svg { display: block; margin: 0 auto 12px; color: #2e8b57; }
+dialog.envio-popup h2 { margin: 0 0 20px; color: var(--bb-ink); font-size: 16px; font-weight: 500; letter-spacing: 0; line-height: 1.4; }
+.envio-popup .primary { min-width: 110px; padding: 8px 20px; font-size: 14px; font-weight: 500; border-radius: 6px; }
 @media (min-width: 1101px) { main:has(.payment-title) { padding-left: 28px; padding-right: 28px; } }
 main:has(.payment-title) .stepper { max-width: none; margin-left: 0; margin-right: 0; }
 main:has(.payment-title) .upload-card { max-width: none; margin-left: 0; margin-right: 0; }

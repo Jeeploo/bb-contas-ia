@@ -7,7 +7,7 @@ import type { DadoExtraido, DecisaoCheckerHistorico, Documento, ItemExtraido, Jo
 type Tipo = 'energia' | 'agua';
 const FORMATOS = ['pdf', 'jpg', 'jpeg', 'png'];
 
-// Fila do Checker começa com as faturas 4 a 8 (outros Makers fictícios); 1 a 3 já foram decididas.
+// Fila do Checker começa com as faturas 126, 225 e 326 (outros Makers fictícios); 1 a 3 já foram decididas.
 let nextId = 8;
 const DEV_USUARIO = { id: 0, nome: 'Marcos Gomes', prefixo: '9090' }; // mesmo usuário de auth/devBypass.ts
 const arquivos = new Map<number, File>();
@@ -103,17 +103,22 @@ function seedEnvio(id: number, tipo: Tipo, maker: Pessoa, data: string, campos: 
   return enviarParaFila(documento, p, calculo, maker);
 }
 
+/** Data (DD/MM/AAAA) daqui a n dias: o vencimento fictício acompanha o dia atual. */
+function venceEm(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
+const horasAtras = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
 /** Faturas fictícias aguardando o Checker (outros Makers: dá para aprovar ou devolver no modo DEV). */
 function seedFila(): Envio[] {
   return [
-    seedEnvio(6, 'agua', ANA, '2026-11-25T12:49:00Z', { valor_total: '102.33', competencia: '2026-08', data_vencimento: '20/09/2026', consumo: '14' },
-      [['TARIFA_AGUA', 'Tarifa de água', '62.00'], ['TARIFA_ESGOTO', 'Tarifa de esgoto', '50.00']]),
-    seedEnvio(5, 'energia', CARLOS, '2026-11-24T19:12:00Z'),
-    seedEnvio(4, 'agua', ANA, '2026-11-24T13:05:00Z'),
-    seedEnvio(7, 'energia', CARLOS, '2026-11-21T14:30:00Z', { valor_total: '1498.30' },
-      [['TUSD', 'Uso do sistema de distribuição', '570.10'], ['TE', 'Energia consumida', '652.40'], ['ICMS', 'ICMS', '236.30'], ['ILUMINACAO_PUBLICA', 'Contribuição iluminação pública', '39.50']]),
-    seedEnvio(8, 'agua', ANA, '2026-11-20T12:15:00Z', { valor_total: '287.45' },
-      [['TARIFA_AGUA', 'Tarifa de água', '159.70'], ['TARIFA_ESGOTO', 'Tarifa de esgoto', '127.75']]),
+    // Soma dos itens (R$ 111,20) difere do valor da fatura (R$ 102,33): "Diferença R$ 8,87".
+    seedEnvio(126, 'agua', ANA, horasAtras(3), { valor_total: '102.33', data_vencimento: venceEm(2), consumo: '14' },
+      [['TARIFA_AGUA', 'Tarifa de água', '62.00'], ['TARIFA_ESGOTO', 'Tarifa de esgoto', '49.20']]),
+    seedEnvio(225, 'energia', CARLOS, horasAtras(20), { data_vencimento: venceEm(7) }),
+    seedEnvio(326, 'agua', ANA, horasAtras(44), { data_vencimento: venceEm(12) }),
   ];
 }
 let fila: Envio[] = seedFila();

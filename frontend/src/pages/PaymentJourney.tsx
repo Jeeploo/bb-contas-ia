@@ -2,6 +2,7 @@
 //  1) Upload da fatura — ao escolher o arquivo, a leitura começa sozinha;
 //  2) Resumo da fatura — conferência, edição no próprio card e "Confirmar e enviar ao Checker"
 //     (confirma os dados e calcula no backend; a fatura entra na fila do Checker).
+// Após o envio não há tela de confirmação: um popup avisa e a jornada volta ao upload.
 import { ProcessingState } from '../components/payment/ProcessingState';
 import type { ProcessingPhase } from '../utils/processingProgress';
 import { journeyStep } from '../utils/journey';
@@ -22,7 +23,6 @@ import { DocumentViewer } from "../components/payment/DocumentViewer";
 import { regiaoDaUf } from "../components/payment/MapaRegiao";
 import { isDevBypass } from "../config/devBypass";
 import { ArrowLeft, CircleCheck, TriangleAlert } from "lucide-react";
-import { ConfirmationCard, labels } from "../components/payment/InvoiceSummary";
 import type { DadoExtraido, ProcessamentoDocumento, ResultadoCalculo as Calculo, Documento, JornadaPersistida } from "../types";
 
 type TipoCampo = "valor" | "data" | "competencia";
@@ -59,6 +59,19 @@ function conferenciaValor(result: ProcessamentoDocumento) {
     : { ok: false, texto: `Confira o valor: a soma dos itens lidos (${money(c.soma)}) difere do valor da fatura (${money(c.total)})` };
 }
 
+/** Popup exibido depois que a fatura entra na fila do Checker. */
+function EnvioConcluidoPopup({ onClose }: { onClose: () => void }) {
+  return (
+    <dialog className="envio-popup" aria-labelledby="envio-popup-titulo"
+      ref={el => { if (el && !el.open) el.showModal(); }}
+      onCancel={e => { e.preventDefault(); onClose(); }}>
+      <CircleCheck size={38} strokeWidth={1.5} aria-hidden="true" />
+      <h2 id="envio-popup-titulo">Fatura enviada para validação</h2>
+      <button className="primary" autoFocus onClick={onClose}>OK</button>
+    </dialog>
+  );
+}
+
 export function PaymentJourney() {
   const { session, changingPrefix, selectPrefix } = useAuth();
   const [restoreFailed, setRestoreFailed] = useState(false);
@@ -83,9 +96,10 @@ export function PaymentJourney() {
   const [processedResult, setProcessedResult] = useState<ProcessamentoDocumento>();
   // "Trocar arquivo": volta à etapa 1 sem descartar o resumo atual até chegar um novo arquivo.
   const [changingFile, setChangingFile] = useState(false);
+  const [envioConcluido, setEnvioConcluido] = useState(false);
 
   // Etapas: 1 = sem leitura (ou trocando o arquivo); 2 = resumo. journeyStep 3 = já confirmada,
-  // falta calcular; 4 = calculada (enviada ao Checker).
+  // falta calcular; 4 = calculada (enviada ao Checker — a jornada é encerrada e volta ao upload).
   const derivedStep = journeyStep(result?.extracao, calculo);
   const enviado = derivedStep >= 4;
   const step = !result || changingFile ? 1 : 2;
@@ -111,7 +125,15 @@ export function PaymentJourney() {
     if (!restoreRequest.current || restoreRequest.current.key !== key)
       restoreRequest.current = { key, promise: api.retomarJornada() };
     const pending = restoreRequest.current;
-    pending.promise.then(j => { if (active) aplicar(j); })
+    pending.promise.then(async j => {
+      if (!active) return;
+      // Jornada já enviada ao Checker: não há mais tela de confirmação; encerra e mostra o upload.
+      if (j.documento && journeyStep(j.processamento?.extracao, j.calculo ?? undefined) >= 4) {
+        try { await api.novaFatura(j.documento.id_documento); } catch { /* segue no upload; a fatura já está na fila */ }
+        return;
+      }
+      aplicar(j);
+    })
       .catch(e => { if (active) { setError(errorMessage(e)); setRestoreFailed(true); } })
       .finally(() => {
         if (restoreRequest.current === pending) restoreRequest.current = null;
@@ -187,8 +209,13 @@ export function PaymentJourney() {
         }
       }
       await api.calcularDocumento(id);
-      aplicar(await api.jornadaDocumento(id));
+      const jornada = await api.jornadaDocumento(id);
       avisarFilaChecker();
+      if (journeyStep(jornada.processamento?.extracao, jornada.calculo ?? undefined) < 4) { aplicar(jornada); return; }
+      // Enviada ao Checker: encerra a jornada visual, volta ao upload e avisa com o popup.
+      try { await api.novaFatura(id); } catch { /* a retomada encerra a jornada na próxima visita */ }
+      limparJornada();
+      setEnvioConcluido(true);
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); setSending(false); }
   }
   async function openAssociation() {
@@ -210,7 +237,11 @@ export function PaymentJourney() {
     try {
       if (doc) await api.novaFatura(doc.id_documento);
     } catch (e) { setError(errorMessage(e)); setBusy(false); return; }
-    setBusy(false); setProcessingVisible(false); setProcessedResult(undefined);
+    setBusy(false);
+    limparJornada();
+  }
+  function limparJornada() {
+    setProcessingVisible(false); setProcessedResult(undefined);
     setFile(undefined);
     setDoc(undefined);
     setResult(undefined);
@@ -218,18 +249,6 @@ export function PaymentJourney() {
     setChangingFile(false);
     setError("");
   }
-
-  // Campos para o cartão final (enviada ao Checker).
-  const fields = (() => {
-    const values = new Map<string, string>();
-    for (const d of result?.campos_encontrados ?? []) {
-      const value = valorBruto(d);
-      const label = labels[d.campo_identificado];
-      if (value && label && !values.has(label))
-        values.set(label, ["valor_original", "valor_total"].includes(d.campo_identificado) && ehNumero(value) ? money(value) : value);
-    }
-    return [...values].map(([label, value]) => ({ label, value }));
-  })();
 
   // Cards da etapa 2.
   const encontrar = (...nomes: string[]) => nomes.map(n => result?.campos_encontrados.find(c => c.campo_identificado === n)).find(Boolean);
@@ -273,11 +292,10 @@ export function PaymentJourney() {
 
   return (
     <>
-      <div className="page-title payment-title">
+      <div className="page-title payment-title journey-title">
         <div>
           <span className="eyebrow">PAGAMENTOS</span>
           <h1>Pagamento de faturas</h1>
-          <p>Registre sua fatura de água e energia de forma simples e rápida</p>
         </div>
         <button disabled={busy || restoring} onClick={() => void reset()}>Nova fatura</button>
       </div>
@@ -327,46 +345,44 @@ export function PaymentJourney() {
           {historico.length > 0 && <details className="card"><summary>Histórico da revisão</summary>{historico.map((h,i)=><p key={i}>{String(h.data)} · {({ENVIADO_MAKER:"Enviado pelo Maker", REENVIADO:"Reenviado pelo Maker", CORRIGIDO_MAKER:"Corrigido pelo Maker", DECISAO_CHECKER:h.decisao === "aprovado" ? "Aprovado pelo Checker" : "Devolvido pelo Checker"} as Record<string,string>)[String(h.evento)]} · {String(h.usuario_nome ?? "")} {String(h.motivo ?? "")} {String(h.observacao ?? "")}</p>)}</details>}
           {extracao.situacao_validacao === "rejeitada_checker" && <Alert variant="error"><strong>Devolvida pelo Checker</strong><p>Motivo: {String(decisaoChecker?.motivo ?? "")} — {String(decisaoChecker?.observacao ?? "")}</p><p>Corrija os dados abaixo e envie novamente ao Checker.</p></Alert>}
 
-          {enviado && calculo ? (
-            <ConfirmationCard fields={fields} calculo={calculo} situacao={extracao.situacao_validacao} onReset={() => void reset()} />
-          ) : (
-            <section className="card summary-card resumo-card">
-              <div className="resumo-corpo">
-                <div className="resumo-esquerda">
-                  <div className="upload-heading resumo-heading"><span className="section-number">2</span><div><h2>Resumo da fatura</h2><p>Confira os dados extraídos, edite o que for necessário e confirme o envio ao Checker</p></div></div>
-                  {result.campos_encontrados.length
-                    ? <ResumoCampos campos={resumoCampos} busy={busy} onEditingChange={setEditingField} />
-                    : <p>Nenhum campo extraído. Envie outro documento com dados legíveis.</p>}
-                  {pendencias.length > 0 && (
-                    <details className="resumo-pendencias" open={extracao.bloqueia_calculo}>
-                      <summary>Pendências e alertas — conferir ({pendencias.length})</summary>
-                      <DocumentaryAlerts extracao={extracao} concessionaria={valorBruto(encontrar("concessionaria")) || undefined} />
-                      {pendenteConcessionaria && <button type="button" disabled={busy} onClick={() => void openAssociation()}>Associar concessionária (opcional)</button>}
-                    </details>
-                  )}
-                </div>
-                <DocumentViewer file={file} documentId={result.documento.id_documento} documentFormat={result.documento.formato} />
-              </div>
-              {error && !associating && <Alert variant="error">{error}</Alert>}
-              <div className="resumo-rodape">
-                {conferencia && (
-                  <span className={`resumo-selo ${conferencia.ok ? "ok" : "alerta"}`} role="status">
-                    {conferencia.ok ? <CircleCheck size={15} aria-hidden="true" /> : <TriangleAlert size={15} aria-hidden="true" />}
-                    {conferencia.texto}
-                  </span>
+          <section className="card summary-card resumo-card">
+            <div className="resumo-corpo">
+              <div className="resumo-esquerda">
+                <div className="upload-heading resumo-heading"><span className="section-number">2</span><div><h2>Resumo da fatura</h2><p>Confira os dados extraídos, edite o que for necessário e confirme o envio ao Checker</p></div></div>
+                {result.campos_encontrados.length
+                  ? <ResumoCampos campos={resumoCampos} busy={busy} onEditingChange={setEditingField} />
+                  : <p>Nenhum campo extraído. Envie outro documento com dados legíveis.</p>}
+                {pendencias.length > 0 && (
+                  <details className="resumo-pendencias" open={extracao.bloqueia_calculo}>
+                    <summary>Pendências e alertas — conferir ({pendencias.length})</summary>
+                    <DocumentaryAlerts extracao={extracao} concessionaria={valorBruto(encontrar("concessionaria")) || undefined} />
+                    {pendenteConcessionaria && <button type="button" disabled={busy} onClick={() => void openAssociation()}>Associar concessionária (opcional)</button>}
+                  </details>
                 )}
-                <div className="resumo-acoes">
-                  <button className="resumo-btn-secundario" disabled={busy} onClick={() => { setError(""); setChangingFile(true); }}>Trocar arquivo</button>
-                  <button className="primary" disabled={busy || editingField || !podeEnviar} onClick={() => void enviarAoChecker()}
-                    title={editingField ? "Salve ou cancele a edição antes de enviar" : undefined}>
-                    {sending ? "Enviando ao Checker…" : "Confirmar e enviar ao Checker"}
-                  </button>
-                </div>
               </div>
-            </section>
-          )}
+              <DocumentViewer file={file} documentId={result.documento.id_documento} documentFormat={result.documento.formato} />
+            </div>
+            {error && !associating && <Alert variant="error">{error}</Alert>}
+            <div className="resumo-rodape">
+              {conferencia && (
+                <span className={`resumo-selo ${conferencia.ok ? "ok" : "alerta"}`} role="status">
+                  {conferencia.ok ? <CircleCheck size={15} aria-hidden="true" /> : <TriangleAlert size={15} aria-hidden="true" />}
+                  {conferencia.texto}
+                </span>
+              )}
+              <div className="resumo-acoes">
+                <button className="resumo-btn-secundario" disabled={busy} onClick={() => { setError(""); setChangingFile(true); }}>Trocar arquivo</button>
+                <button className="primary" disabled={busy || editingField || !podeEnviar} onClick={() => void enviarAoChecker()}
+                  title={editingField ? "Salve ou cancele a edição antes de enviar" : undefined}>
+                  {sending ? "Enviando ao Checker…" : "Confirmar e enviar ao Checker"}
+                </button>
+              </div>
+            </div>
+          </section>
         </>
       )}
+
+      {envioConcluido && <EnvioConcluidoPopup onClose={() => setEnvioConcluido(false)} />}
 
       {associating && result && <AssociarConcessionariaModal
         nome={valorBruto(encontrar("concessionaria")) || undefined}

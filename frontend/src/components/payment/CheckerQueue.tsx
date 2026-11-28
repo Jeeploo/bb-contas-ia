@@ -1,15 +1,15 @@
-// Fila do Checker: busca + tabela (status, fatura, tipo, competência, prefixo, valor, conferência,
-// Maker e data do envio). "Analisar" abre, logo abaixo da linha, o documento, os dados e a decisão.
+// Fila do Checker: linha da tabela (status, fatura, tipo, prefixo, valor, conferência, Maker,
+// vencimento e ação). "Analisar" abre, logo abaixo da linha, o documento, os dados e a decisão.
+// A tabela completa (filtros, fila + histórico) fica em CheckerPainel.
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, CircleDashed, Droplet, RefreshCw, TriangleAlert, Undo2, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, CircleDashed, Droplet, TriangleAlert, Undo2, Zap } from 'lucide-react';
 import { api } from '../../api';
 import { errorMessage } from '../../api/client';
-import { money, useResource } from '../ui';
-import { useAuth } from '../../auth/AuthContext';
+import { money } from '../ui';
 import { isDevBypass } from '../../config/devBypass';
-import { formatCompetenciaDisplay } from '../../utils/competencia';
-import { conferirValor } from '../../utils/conferencia';
+import { conferirValor, type ConferenciaValor } from '../../utils/conferencia';
 import { avisarFilaChecker } from '../../utils/checkerEventos';
+import { Vencimento, codigoFatura, dataVencimento } from '../faturas/Vencimento';
 import { Alert, DocumentaryAlerts } from './DocumentaryAlerts';
 import { DocumentViewer } from './DocumentViewer';
 import { CalculationSummary, itemLabels, labels } from './InvoiceSummary';
@@ -26,6 +26,8 @@ export function toggleCheckerCard(current: number | null, id: number) { return c
 function calculationTime(value: string) {
   return new Date(value + (/Z$|[+-]\d{2}:\d{2}$/.test(value) ? '' : 'Z')).getTime();
 }
+/** Data/hora do servidor (sem fuso = UTC) como Date. */
+export const dataDoServidor = (value: string) => new Date(calculationTime(value));
 /** Data/hora no formato da fila: "25/11/2026, 09:49". */
 export function formatarDataHora(value: string) {
   return new Date(calculationTime(value)).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -36,15 +38,16 @@ export function sortCheckerQueue(journeys: JornadaPersistida[]) {
 }
 
 const MOTIVOS = ["Valor divergente", "Competência incorreta", "Vencimento incorreto", "Concessionária incorreta", "Unidade consumidora incorreta", "Prefixo incorreto", "Dados incompletos", "Outro"];
-const COLUNAS = 10;
-const VISIVEIS = 3; // linhas antes do "Ver mais"
+export const COLUNAS_CHECKER = 9;
+/** Prazo de validação mais curto que o da tela Faturas: vermelho até 5 dias, amarelo até 10. */
+const LIMITES_CHECKER = { urgente: 5, atencao: 10 };
 
 function campo(result: ProcessamentoDocumento, ...names: string[]) {
   const found = names.map(name => result.campos_encontrados.find(f => f.campo_identificado === name)).find(Boolean);
   return found?.valor_validado ?? found?.valor_normalizado ?? found?.valor_extraido ?? '';
 }
-/** Dados de uma linha da fila (também usados pela busca). */
-function resumoLinha(journey: JornadaPersistida) {
+/** Dados de uma linha da fila (também usados pela busca e pelos filtros). */
+export function resumoLinha(journey: JornadaPersistida) {
   const result = journey.processamento!;
   const tipoBruto = campo(result, 'categoria', 'tipo_servico', 'tipo_documento');
   const agua = /[aá]gua|saneamento/i.test(tipoBruto);
@@ -59,13 +62,15 @@ function resumoLinha(journey: JornadaPersistida) {
     maker: journey.maker || (criador?.id_usuario != null ? `Maker #${String(criador.id_usuario)}` : 'Não informado'),
     makerId: criador?.id_usuario,
     enviadoEm: formatarDataHora(journey.calculo!.data_calculo),
+    enviado: dataDoServidor(journey.calculo!.data_calculo),
+    codigo: codigoFatura(campo(result, 'uf'), result.documento.id_documento),
+    vencimento: dataVencimento(campo(result, 'data_vencimento')),
   };
 }
-function correspondeBusca(journey: JornadaPersistida, busca: string) {
-  const termo = normalizarBusca(busca);
-  if (!termo) return true;
-  const l = resumoLinha(journey);
-  return [l.tipo, l.competencia, formatCompetenciaDisplay(l.competencia), l.prefixo, l.maker, String(l.id)].some(v => normalizarBusca(v).includes(termo));
+
+/** Ícone + "Água"/"Energia". */
+export function TipoFatura({ agua, tipo }: { agua: boolean; tipo: string }) {
+  return <span className={`checker-tipo ${agua ? 'agua' : 'energia'}`}>{agua ? <Droplet size={16} aria-hidden="true" /> : <Zap size={16} aria-hidden="true" />}{tipo}</span>;
 }
 
 export function StatusIcone({ tone, label }: { tone: string; label: string }) {
@@ -80,8 +85,8 @@ export function VerMais({ aberto, restantes, onClick, contar = true }: { aberto:
     {aberto ? <>Ver menos <ChevronUp size={14} aria-hidden="true" /></> : <>Ver mais{contar ? ` (${restantes})` : ''} <ChevronDown size={14} aria-hidden="true" /></>}
   </button>;
 }
-function Conferencia({ result }: { result: ProcessamentoDocumento }) {
-  const c = conferirValor(result);
+/** Selo "Valores conferem" / "Diferença R$ X" (soma dos itens × valor da fatura). */
+export function ConferenciaSelo({ c }: { c?: ConferenciaValor }) {
   if (!c) return <span className="checker-conf neutra">Sem itens</span>;
   return c.confere
     ? <span className="checker-conf ok"><Check size={13} aria-hidden="true" /> Valores conferem</span>
@@ -112,14 +117,13 @@ export function CheckerInvoice({ journey, reload, expanded, onToggle, usuarioId 
   return <>
     <tr className={expanded ? 'is-open' : undefined}>
       <td><StatusIcone tone={status.tone} label={status.label} /></td>
-      <td>{l.id}</td>
-      <td><span className={`checker-tipo ${l.agua ? 'agua' : 'energia'}`}>{l.agua ? <Droplet size={16} aria-hidden="true" /> : <Zap size={16} aria-hidden="true" />}{l.tipo}</span></td>
-      <td>{l.competencia}</td>
+      <td className="fatura-codigo">{l.codigo}</td>
+      <td><TipoFatura agua={l.agua} tipo={l.tipo} /></td>
       <td>{l.prefixo}</td>
       <td className="checker-valor">{money(l.valor)}</td>
-      <td><Conferencia result={result} /></td>
+      <td><ConferenciaSelo c={conferirValor(result)} /></td>
       <td>{l.maker}</td>
-      <td className="checker-data">{l.enviadoEm}</td>
+      <td><Vencimento data={l.vencimento} neutro={status.tone !== 'pending'} limites={LIMITES_CHECKER} /></td>
       <td className="checker-acao">
         <button type="button" className="primary" aria-expanded={expanded} aria-controls={detalheId} onClick={onToggle}>
           {expanded ? 'Fechar' : status.tone === 'pending' ? 'Analisar' : 'Ver detalhes'}
@@ -127,7 +131,7 @@ export function CheckerInvoice({ journey, reload, expanded, onToggle, usuarioId 
       </td>
     </tr>
     {expanded && <tr className="checker-detalhe" id={detalheId}>
-      <td colSpan={COLUNAS}>
+      <td colSpan={COLUNAS_CHECKER}>
         <div className="checker-analise" role="region" aria-label={`Análise da fatura ${l.id}`}>
           {/* Modo DEV/demo: só há prévia dos arquivos enviados nesta sessão (sem backend). */}
           <DocumentViewer file={arquivo} documentId={isDevBypass() ? undefined : l.id} documentFormat={result.documento.formato} />
@@ -161,43 +165,4 @@ export function CheckerInvoice({ journey, reload, expanded, onToggle, usuarioId 
       </td>
     </tr>}
   </>;
-}
-
-export function CheckerQueue() {
-  const { session } = useAuth();
-  const r = useResource(api.filaChecker);
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [busca, setBusca] = useState('');
-  const [todas, setTodas] = useState(false);
-  const fila = r.data ? sortCheckerQueue(r.data) : [];
-  const filtradas = fila.filter(j => correspondeBusca(j, busca));
-  // A linha em análise continua visível mesmo além das 3 primeiras.
-  const linhas = todas ? filtradas : filtradas.filter((j, i) => i < VISIVEIS || j.processamento!.documento.id_documento === expandedId);
-  return <section className="card checker-painel">
-    <label className="checker-busca-label" htmlFor="checker-busca">Buscar pendência</label>
-    <div className="checker-busca">
-      <input id="checker-busca" type="search" placeholder="Tipo, competência, prefixo ou Maker" value={busca} onChange={e => setBusca(e.target.value)} />
-      <button type="button" onClick={r.reload} disabled={r.loading}><RefreshCw size={15} aria-hidden="true" /> Atualizar</button>
-    </div>
-    {r.error && <Alert variant="error">{r.error}</Alert>}
-    <div className="table-wrap">
-      <table className="checker-tabela">
-        <thead><tr>
-          <th>Status</th><th>Fatura</th><th>Tipo</th><th>Competência</th><th>Prefixo</th><th>Valor</th><th>Conferência</th><th>Enviado por</th><th>Data do envio</th><th><span className="sr-only">Ações</span></th>
-        </tr></thead>
-        <tbody>
-          {linhas.map(j => {
-            const id = j.processamento!.documento.id_documento;
-            return <CheckerInvoice key={id} journey={j} reload={r.reload} usuarioId={session?.usuario.id_usuario}
-              expanded={expandedId === id} onToggle={() => setExpandedId(current => toggleCheckerCard(current, id))} />;
-          })}
-          {r.loading && !r.data && <tr><td colSpan={COLUNAS} className="checker-vazio" role="status">Carregando faturas…</td></tr>}
-          {r.data && !filtradas.length && <tr><td colSpan={COLUNAS} className="checker-vazio">
-            {busca.trim() ? `Nenhuma pendência encontrada para “${busca.trim()}”.` : 'Nenhuma fatura pendente de análise neste prefixo.'}
-          </td></tr>}
-        </tbody>
-      </table>
-    </div>
-    {filtradas.length > VISIVEIS && <div className="checker-mais"><VerMais aberto={todas} restantes={filtradas.length - VISIVEIS} onClick={() => setTodas(t => !t)} /></div>}
-  </section>;
 }
