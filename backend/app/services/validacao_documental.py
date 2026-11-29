@@ -27,8 +27,9 @@ class ValidacaoDocumentalService:
         self.session = session
 
     def avaliar(self, dados, id_usuario=None, id_prefixo=None, id_prefixo_conta=None, resolucao_manual=None):
+        ufs_permitidas = {item.strip() for item in self.session.info.get("ufs_documentais", settings.uf_mvp.split(","))}
         e = dict(dados_identificados=dict(dados), id_usuario=id_usuario,
-                 id_prefixo_solicitado=id_prefixo, uf_mvp=settings.uf_mvp,
+                 id_prefixo_solicitado=id_prefixo, uf_mvp=",".join(sorted(ufs_permitidas)),
                  versao_validador=3)
         def result(status, reason, tipo=None):
             pendencias = list(alertas)
@@ -76,7 +77,7 @@ class ValidacaoDocumentalService:
         uf = normalizar(dados.get("uf"))
         if uf not in UFS:
             return result(R.EVIDENCIA_INSUFICIENTE, "UF ausente ou inválida")
-        if uf != settings.uf_mvp:
+        if uf not in ufs_permitidas:
             return result(R.REGIAO_NAO_SUPORTADA, "UF identificada fora do escopo do MVP")
         if id_usuario is None:
             return result(R.EVIDENCIA_INSUFICIENTE, "Contexto de usuário ausente")

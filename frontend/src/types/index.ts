@@ -194,7 +194,7 @@ export interface RegraCalculo { id_regra: number; nome_regra: string; versao: st
 export interface ItemRegra { id_item_regra: number; id_regra: number; nome_item: string; tipo_item: string; obrigatorio: boolean; ordem_aplicacao: number }
 
 export interface AuthSession {
-    usuario: Pick<Usuario, 'id_usuario' | 'matricula' | 'nome' | 'funcao'>;
+    usuario: Pick<Usuario, 'id_usuario' | 'matricula' | 'nome' | 'funcao'> & { cargo?: string | null };
     prefixos: Pick<Prefixo, 'id_prefixo' | 'codigo_prefixo' | 'nome'>[];
     id_prefixo_principal: number | null;
     id_prefixo_ativo: number | null;

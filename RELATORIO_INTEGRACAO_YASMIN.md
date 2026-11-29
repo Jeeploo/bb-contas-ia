@@ -56,7 +56,7 @@ export DOCUMENT_STORAGE_PATH=/tmp/bb-yasmin-documentos
   --arquivo-acessos /tmp/bb-yasmin-acessos.json
 ```
 
-Use a mesma URL, o mesmo storage e o mesmo arquivo de acessos nas reexecuções. O seed gera senhas e códigos fictícios aleatórios e grava o arquivo de acesso com permissão `0600`. A reexecução preserva os registros e as credenciais existentes. A transação abrange os registros cadastrais, as faturas e as decisões. O seed é manual. Um PostgreSQL remoto exige host e banco explícitos em `--confirmar-remoto`, TLS com `sslmode=verify-full` e `BB_SEED_REMOTO_DEDICADO=true`. Hosts Neon são recusados pelo script.
+Use a mesma URL, o mesmo storage e o mesmo arquivo de acessos nas reexecuções. O seed gera senhas e códigos fictícios aleatórios e grava o arquivo de acesso com permissão `0600`. A reexecução preserva os registros e as credenciais existentes. A transação abrange os registros cadastrais, as faturas e as decisões. A execução remota é manual e restrita ao banco Neon `bb_contas_ia_demo`. Consulte o [procedimento do seed de publicação no Neon DEMO](DEPLOY.md#seed-de-publicação-no-neon-demo).
 
 ## Validação
 

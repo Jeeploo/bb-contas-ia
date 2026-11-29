@@ -48,6 +48,10 @@ class PagamentoSchemaTests(unittest.TestCase):
                         self.assertIn(name + suffix, layer.__all__)
                         self.assertIs(exported, getattr(importlib.import_module(layer.__name__ + "." + module), name + suffix))
                 columns = {column.key for column in inspect(getattr(models, name)).columns}
+                if name == "Usuario":
+                    self.assertIn("cargo", columns)
+                    # O cargo de apresentação faz parte do contrato de autenticação DEMO.
+                    columns.remove("cargo")
                 self.assertEqual(set(getattr(schemas, name + "Base").model_fields), columns - {pk})
                 self.assertEqual(set(getattr(schemas, name + "Read").model_fields), columns)
                 self.assertEqual(set(getattr(schemas, name + "Update").model_fields), columns - {pk})

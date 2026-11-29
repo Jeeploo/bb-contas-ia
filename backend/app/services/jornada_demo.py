@@ -98,7 +98,7 @@ class JornadaDemoService:
             return self.resposta(document, extraction)
         return dict(documento=None, processamento=None, calculo=None)
 
-    def calcular(self, document_id, contexto, *, commit=True):
+    def calcular(self, document_id, contexto, *, commit=True, demo=None):
         try:
             document, extraction, prefix = self.obter(document_id, contexto)
             if extraction and extraction.situacao_validacao == 'rejeitada_checker':
@@ -121,7 +121,8 @@ class JornadaDemoService:
             values = extraction.evidencias_validacao_documental['dados_identificados']
             from app.core.config import settings
             base, rule, memory = CalculoContextualService(self.session).executar(extraction, prefix,
-                TIPOS[normalizar(values['tipo_documento'])], extraction.evidencias_validacao_documental.get('id_concessionaria'), demo=settings.demo_mode)
+                TIPOS[normalizar(values['tipo_documento'])], extraction.evidencias_validacao_documental.get('id_concessionaria'),
+                demo=settings.demo_mode if demo is None else demo)
             memory['pendencias'] = politica_revisao(extraction)['pendencias']
             calculation = dict(id_extracao=extraction.id_extracao, id_conta=document.id_conta,
                 id_regra=rule.id_regra if rule else None, data_calculo=datetime.now(timezone.utc).isoformat(),

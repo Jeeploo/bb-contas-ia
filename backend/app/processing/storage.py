@@ -40,10 +40,11 @@ class LocalDocumentStorage:
         key = f"{uuid4().hex}{Path(filename).suffix.lower()}"
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self._path(key)
+        target = path.open("xb")
         try:
-            with path.open("xb") as target:
+            with target:
                 target.write(data)
-        except Exception:
+        except BaseException:
             path.unlink(missing_ok=True)
             raise
         return key
@@ -63,10 +64,11 @@ class LocalDocumentStorage:
         self._path(key).unlink(missing_ok=True)
 
 
-def get_document_storage(provider=None):
+def get_document_storage(provider=None, *, configuration=None):
     """Seleciona pelo registro do documento; configuração é só default de upload."""
     from app.core.config import settings
     from app.services.exceptions import DocumentStorageError
+    settings = settings if configuration is None else configuration
     provider = provider or settings.document_storage_provider
     if provider == 'local':
         return LocalDocumentStorage(settings.document_storage_path, settings.document_max_size_bytes)

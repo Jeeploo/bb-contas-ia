@@ -1,9 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.api.dependencies import get_db
 from app.api.auth_dependencies import get_current_user, get_demo_session, check_origin
 from app.core.config import settings
+from app.models import Usuario
+from app.models.auth_demo import CredencialDemo
 from app.services.auth_demo import authenticate, session_view, COOKIE
 from app.services.contexto_operacional import ContextoOperacionalService
 from app.services.exceptions import ContextoOperacionalError, EntityNotFoundError
@@ -24,9 +27,14 @@ class PrefixoAtivo(BaseModel):
 
 
 @router.get('/config')
-def config(response: Response):
+def config(response: Response, session: Session = Depends(get_db)):
     response.headers['Cache-Control'] = 'no-store'
-    return {'demo_mode': settings.demo_auth_enabled}
+    if not settings.demo_auth_enabled:
+        return {'demo_mode': False, 'perfis': []}
+    perfis = session.execute(select(Usuario.matricula, Usuario.nome, Usuario.cargo)
+        .join(CredencialDemo, CredencialDemo.id_usuario == Usuario.id_usuario)
+        .where(Usuario.situacao == 'ativo').order_by(Usuario.nome)).mappings().all()
+    return {'demo_mode': True, 'perfis': [dict(perfil) for perfil in perfis]}
 
 
 @router.post('/login')

@@ -81,7 +81,7 @@ Preferir a conexão direta do PostgreSQL para migrations. Se utilizar uma URL co
 
 ## 5. Migrations
 
-Executar uma vez, sob controle do operador e com o mesmo código/variáveis da versão a publicar, antes de servir a nova aplicação:
+Executar uma vez, sob controle do operador e com o mesmo código/variáveis da versão a publicar, antes de servir a nova aplicação. O head da publicação é `3e9d7b41c6a2`, que adiciona `usuarios.cargo` como campo opcional e preserva `usuarios.funcao` para autorização.
 
 ```bash
 cd backend
@@ -121,7 +121,7 @@ Os exemplos oficiais são `backend/.env.example` e `frontend/.env.example`, sem 
 | `R2_REGION` | `auto` por padrão. |
 | `DOCUMENT_MAX_SIZE_BYTES` | Tamanho máximo de upload; padrão `10485760`. |
 | `MAX_OCR_PAGES` | Limite do fluxo OCR; padrão `10`. |
-| `UF_MVP` | Escopo regional existente; padrão `PE`; não alterar para contornar validação. |
+| `UF_MVP` | UFs documentais separadas por vírgula. Use `PE,DF,MG,GO,SP` no backend da publicação DEMO. Padrão dos demais ambientes: `PE`. |
 | `DOCUMENT_AI_PROVIDER` | `gemini` ou `openai`; sem fallback automático. |
 | `GEMINI_API_KEY` | Secret apenas no backend quando Gemini for selecionado. |
 | `GEMINI_DOCUMENT_MODEL` | Modelo explícito permitido ao projeto. Exemplo atual: `gemini-2.5-flash-lite`; conferir disponibilidade antes de publicar. |
@@ -179,7 +179,54 @@ python scripts/prepare_demo_auth.py --ambiente-demo --arquivo /CAMINHO_PRIVADO/b
 
 O diretório privado precisa existir e ser acessível ao operador. O arquivo é criado com permissão `0600`; copiar seus acessos para um cofre/gestão segura de secrets e distribuir individualmente aos testadores autorizados. Não colocar o arquivo em `frontend/public`, `dist`, Git ou logs. Não depender de `/tmp` do host para sua guarda após a preparação. O comando gera os valores previsíveis 1/1 a 5/5. Reexecuções preservam hashes correspondentes; credenciais anteriores diferentes são substituídas, revogando as sessões dos usuários afetados.
 
-O seed mantém sua idempotência e dados fictícios. `--cenario` permite outro ensaio controlado. A preparação de autenticação reutiliza os cinco usuários existentes sem duplicá-los ou mudar vínculos de prefixos e regras de alçada. Os vínculos precisam estar previamente preparados e conferidos no banco DEMO. Não executar seed em produção institucional. Nenhum desses passos roda em build/start/healthcheck.
+### Seed de publicação no Neon DEMO
+
+Use `seed_publicacao_demo.py` em uma base dedicada `bb_contas_ia_demo`, limpa e migrada até `3e9d7b41c6a2`. A carga inicial cria 25 prefixos, sete funcionários fictícios e 100 faturas aprovadas, com competências de janeiro a dezembro de 2026. A fila inicial do Checker fica vazia. O seed recusa a base com os prefixos da carga de publicação anterior (`REC-DEMO` ou `PAU-DEMO`). Prepare uma base DEMO limpa nesse caso e preserve a anterior para conferência.
+
+| UF | Prefixos verificados | Água | Energia | Faturas aprovadas |
+| --- | --- | ---: | ---: | ---: |
+| PE | PE-0325, PE-0821, PE-2365, PE-0159, PE-0963 | 10 | 10 | 20 |
+| DF | DF-1003, DF-1004, DF-1419, DF-3413, DF-3380 | 10 | 10 | 20 |
+| MG | MG-0033, MG-0098, MG-3139, MG-0104, MG-0372 | 10 | 10 | 20 |
+| GO | GO-1610, GO-0324, GO-1452, GO-0221, GO-0941 | 10 | 10 | 20 |
+| SP | SP-0018, SP-1227, SP-0004, SP-0028, SP-1512 | 10 | 10 | 20 |
+| Total | 25 | 50 | 50 | 100 |
+
+A seleção usa o código COMPE de quatro dígitos e o município conferidos na posição de 26/11/2026 para o Banco do Brasil (CNPJ-base `00000000`). Fornecedores, funcionários, unidades consumidoras, valores e consumos são fictícios. [Cadastro de agências do Banco Central](https://dadosabertos.bcb.gov.br/dataset/agencias).
+
+A autorização remota exige um host `*.neon.tech` e a confirmação literal do host e do banco. Os bancos `bb_contas_ia` e `neondb` são recusados.
+
+1. Edite `backend/.env.neon-demo` em um editor local. Preserve o modo `0600` e a propriedade pelo usuário que vai executar o comando. O arquivo é ignorado pelo Git. Use `DEMO_MODE=true` e a URL completa de `bb_contas_ia_demo`, com usuário e senha dedicados. Troque `sslmode=require` por `sslmode=verify-full` na query da URL e preserve `channel_binding` se já estiver configurado. O seed usa a CA do Certifi por padrão. Se o ambiente exigir outra CA confiável, especifique seu caminho absoluto em `sslrootcert`.
+2. No mesmo arquivo privado, inclua `DOCUMENT_STORAGE_PROVIDER=r2`, `R2_BUCKET=bb-contas-demo`, o `R2_ENDPOINT` HTTPS da conta de demonstração e as chaves `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY` restritas a esse bucket. `R2_REGION` tem padrão `auto`. A configuração do seed remoto vem desse arquivo. Valide com o responsável pelo ambiente que o endpoint corresponde à conta DEMO antes da execução.
+3. Substitua `HOST_NEON_DEMO` pelo hostname literal da URL, sem porta ou credenciais, e use um diretório privado existente para os acessos gerados. Execute a partir da raiz do repositório.
+
+```bash
+BB_SEED_REMOTO_DEDICADO=true backend/.venv/bin/python backend/scripts/seed_publicacao_demo.py \
+  --ambiente-demo \
+  --arquivo-ambiente backend/.env.neon-demo \
+  --confirmar-remoto 'HOST_NEON_DEMO/bb_contas_ia_demo' \
+  --arquivo-acessos /CAMINHO_PRIVADO/bb-demo-acessos.json \
+  --dry-run
+```
+
+O dry-run abre uma transação PostgreSQL somente leitura e confere o banco efetivo e a revisão. Ele valida localmente a configuração R2 e o caminho de acessos. A disponibilidade do bucket e o escopo das chaves R2 exigem conferência separada. O dry-run não grava registros, não cria o arquivo de acessos e não faz chamadas ao R2.
+
+Depois da revisão, execute a carga em lotes de até 20 faturas novas. Repita até que o comando informe zero. O limite padrão é 100 se o operador optar por uma única transação. Guarde o JSON privado de acessos e reutilize-o em todos os lotes e reexecuções.
+
+```bash
+BB_SEED_REMOTO_DEDICADO=true backend/.venv/bin/python backend/scripts/seed_publicacao_demo.py \
+  --ambiente-demo \
+  --arquivo-ambiente backend/.env.neon-demo \
+  --confirmar-remoto 'HOST_NEON_DEMO/bb_contas_ia_demo' \
+  --arquivo-acessos /CAMINHO_PRIVADO/bb-demo-acessos.json \
+  --tamanho-lote 20
+```
+
+Para a aplicação publicada, configure `UF_MVP=PE,DF,MG,GO,SP` no backend. Cada lote retoma pelos identificadores determinísticos das faturas ainda ausentes. As aprovações passam pelos serviços da jornada, com Maker, Checker, alçada e histórico persistidos.
+
+O seed serializa as execuções pelo PostgreSQL e grava cadastros, documentos e decisões em uma transação. Uma falha anterior ao commit aciona a remoção dos arquivos cuja criação foi confirmada nesta execução. Se houver falha de remoção, upload sem confirmação ou commit de resultado indeterminado, registre as chaves indicadas pelo comando e confira as referências em `documentos.storage_key` e a propriedade do objeto antes de qualquer remoção manual. Para um upload sem confirmação, confira também se o metadado R2 `write-id` corresponde ao identificador informado na mensagem de erro.
+
+O roteiro anterior com `--cenario` e `prepare_demo_auth.py` destina-se ao ensaio local com Recife e Paulista. A carga nacional provisiona seus próprios vínculos e credenciais privadas. Execute os comandos administrativos manualmente no ambiente DEMO.
 
 ## 9. Autenticação DEMO e limitação de login
 
@@ -246,8 +293,8 @@ A prévia do frontend continua usando o `File` selecionado no navegador. Não fo
 - [ ] Confirmar que uma origem externa/local não autorizada não recebe CORS.
 - [ ] Confirmar cookie HttpOnly/Secure/SameSite no navegador real dos testadores; testar também restrição a cookies de terceiros se houver sites distintos.
 - [ ] Login inválido e matrícula inexistente devem ter a mesma resposta genérica; conferir 429 e Retry-After após o limite e recuperação após bloqueio.
-- [ ] Testar Maker Recife, prefixo único, reload, logout e bloqueio de rota interna sem sessão.
-- [ ] Testar Multi-Prefixo limitado aos autorizados e persistência da unidade ativa.
+- [ ] Testar Luiz ou Camila como Maker, reload, logout e bloqueio de rota interna sem sessão.
+- [ ] Conferir seleção de prefixo autorizada, fila do Checker vazia e relatório anual de 2026 com 100 faturas no perfil de Bárbara.
 - [ ] Confirmar identidade da sessão no upload/processamento, sem aceitar ID arbitrário.
 - [ ] Confirmar autoaprovação bloqueada, checker autorizado e alçada reduzida recusada, usando somente dados de teste.
 - [ ] Conferir R2 privado e credenciais restritas; subir arquivo de teste, reiniciar o backend e verificar leitura dos mesmos bytes/chave. Não repetir IA para testar storage.
@@ -289,18 +336,18 @@ Os testes de preparação anteriores cobrem configuração por ambiente, CORS/pr
 Os testes de storage R2 usam cliente S3 e IA simulados, bloqueiam conexões de rede e cobrem salvamento/leitura, tamanho, erro sanitizado, chave/hash, idempotência, reprocessamento, seleção por documento, legado local, rollback e migration aditiva. Nenhuma chamada real R2, Gemini ou OpenAI foi executada nesta tarefa. **Resultado final:** 340 testes backend aprovados (322 anteriores + 18 novos), 3 testes frontend aprovados, lint/build aprovados e `git diff --check` sem erros. O build utilizou `VITE_API_URL=https://api.exemplo.com`. `pip check` não identificou dependências quebradas. A migration foi validada em SQLite isolado e aplicada somente no PostgreSQL local, sem acessar R2 ou mover arquivos. Não houve criação de bucket, conta externa, commit, push ou deploy.
 
 
-O login consulta `/api/v1/auth/config` para exibir os cinco perfis somente com
-`DEMO_MODE=true`; senha e 2º fator continuam separados. Mapeamento das credenciais:
+A validação da carga nacional usou duas bases PostgreSQL 16 isoladas, com storage local. A primeira carga gravou 100 faturas e a repetição gravou zero. A segunda base chegou às mesmas 100 com lotes de 17, 47 e 36, e a repetição gravou zero. O dry-run em base vazia manteve zero documentos e prefixos e deixou o arquivo de acessos ausente. As APIs confirmaram os filtros das cinco UFs, a fila inicial vazia, os relatórios de 2026, as unidades kWh e m³ e o isolamento por prefixo. O teste de upload, devolução, reenvio e aprovação executou a jornada real com resposta simulada do provedor de leitura. O Chromium verificou as telas consumindo as APIs locais. Passaram 404 testes backend, 29 testes frontend, TypeScript, lint e build. O build manteve o aviso de tamanho do bundle do Vite.
 
-| Perfil | Matrícula | Senha | 2º fator |
-| --- | --- | --- | --- |
-| Maker Recife | DEMO-maker | 1 | 1 |
-| Maker Paulista | DEMO-maker-paulista | 2 | 2 |
-| Maker Multi-Prefixo | DEMO-maker-multi | 3 | 3 |
-| Checker | DEMO-checker | 4 | 4 |
-| Alçada reduzida | DEMO-limite-baixo | 5 | 5 |
+O login consulta `/api/v1/auth/config` para exibir os perfis ativos com credencial DEMO. O cargo é exibido na interface e a função operacional determina o acesso à jornada.
 
-Com `DEMO_MODE=false`, a matrícula permanece como campo livre e o backend recusa
-login/sessão DEMO (503). Autenticação institucional continua pendente. O script
-exige tanto `DEMO_MODE=true` quanto `--ambiente-demo`; nada é provisionado
-automaticamente no início da aplicação.
+| Funcionário fictício | Matrícula | Cargo | Função | Prefixos autorizados |
+| --- | --- | --- | --- | --- |
+| Marcos Oliveira | DEMO-marcos | Gerente | Checker | SP (5) |
+| Bárbara Almeida | DEMO-barbara | Gerente regional | Checker | PE, DF, MG, GO e SP (25) |
+| Luiz Fernando | DEMO-luiz | Assistente administrativo | Maker | PE, MG e SP (15) |
+| Camila Rocha | DEMO-camila | Assistente administrativo | Maker | DF e GO (10) |
+| Rafael Costa | DEMO-rafael | Gerente regional | Checker | MG e GO (10) |
+| Fernanda Lima | DEMO-fernanda | Gerente | Checker | PE (5) |
+| Pedro Martins | DEMO-pedro | Gerente com alçada reduzida | Checker | PE-0325 (1) |
+
+Os Checkers da carga têm alçada fictícia de R$ 10.000,00. A alçada de Pedro é R$ 10,00 para demonstrar o bloqueio. Com `DEMO_MODE=false`, a matrícula é um campo livre e o backend recusa login e sessão DEMO.

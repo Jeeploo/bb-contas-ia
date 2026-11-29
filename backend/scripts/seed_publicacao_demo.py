@@ -6,19 +6,25 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import secrets
+import stat
 import sys
+from urllib.parse import urlsplit
 
+import certifi
+from dotenv import dotenv_values
 from PIL import Image, ImageDraw
-from sqlalchemy import select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError, DBAPIError
+from sqlalchemy.orm import sessionmaker
 
-TARGET_EXPLICITO = os.environ.get('DATABASE_URL')
-REMOTO_EXPLICITO = os.environ.get('BB_SEED_REMOTO_DEDICADO') == 'true'
+# A importação das configurações da aplicação carrega o .env padrão.
+AMBIENTE_INICIAL = dict(os.environ)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.config import Settings, database_url
 from app.models import (
     Alcada, Concessionaria, Documento, Localidade, PerfilProcessamento, Prefixo,
     RegraCalculo, UnidadeConsumidora, Usuario, UsuarioPrefixo,
@@ -27,18 +33,83 @@ from app.models.auth_demo import CredencialDemo
 from app.processing.storage import get_document_storage
 from app.schemas.leitura_documental import ContextoDocumental, LeituraDocumental
 from app.services.auth_demo import hash_secret, verify_secret
+from app.services.exceptions import DocumentStorageError
 from app.services.interpretacao_documental import InterpretacaoDocumentalService
 from app.services.jornada_demo import JornadaDemoService
 
 INICIO = date(2026, 1, 1)
-ORIGEM = 'seed_publicacao_demo_v1'
-PERFIS = {
-    'DEMO-maker': ('Maker Recife DEMO', 'maker', ('REC',)),
-    'DEMO-maker-paulista': ('Maker Paulista DEMO', 'maker', ('PAU',)),
-    'DEMO-maker-multi': ('Maker Multi-Prefixo DEMO', 'maker', ('REC', 'PAU')),
-    'DEMO-checker': ('Checker DEMO', 'checker', ('REC', 'PAU')),
-    'DEMO-limite-baixo': ('Checker Alçada Reduzida DEMO', 'limite-baixo', ('REC',)),
+ORIGEM = 'seed_publicacao_demo_v2'
+BANCO_REMOTO = 'bb_contas_ia_demo'
+BUCKET_DEMO = 'bb-contas-demo'
+REVISAO_DEMO = '3e9d7b41c6a2'
+HOSTS_LOCAIS = {'localhost', '127.0.0.1', '::1'}
+# Código COMPE do BCB sem o zero de preenchimento, posição de 26/11/2026.
+# O código IBGE identifica o município; as cinco agências do DF ficam em Brasília.
+AGENCIAS = {
+    'PE': (
+        ('0325', 'Recife', '2611606', 'Dantas Barreto'),
+        ('0821', 'Paulista', '2610707', 'Paulista'),
+        ('2365', 'Olinda', '2609600', 'Olinda'),
+        ('0159', 'Caruaru', '2604106', 'Caruaru'),
+        ('0963', 'Petrolina', '2611101', 'Petrolina'),
+    ),
+    'DF': (
+        ('1003', 'Brasília', '5300108', 'Asa Norte 504'),
+        ('1004', 'Brasília', '5300108', 'Asa Sul 507'),
+        ('1419', 'Brasília', '5300108', 'Lago Norte'),
+        ('3413', 'Brasília', '5300108', 'Brasília Shopping'),
+        ('3380', 'Brasília', '5300108', 'Sudoeste 105'),
+    ),
+    'MG': (
+        ('0033', 'Belo Horizonte', '3106200', 'Belo Horizonte'),
+        ('0098', 'Uberlândia', '3170206', 'Uberlândia'),
+        ('3139', 'Juiz de Fora', '3136702', 'Halfeld'),
+        ('0104', 'Montes Claros', '3143302', 'Montes Claros'),
+        ('0372', 'Divinópolis', '3122306', 'Divinópolis'),
+    ),
+    'GO': (
+        ('1610', 'Goiânia', '5208707', 'Avenida Goiás'),
+        ('0324', 'Anápolis', '5201108', 'Anápolis'),
+        ('1452', 'Aparecida de Goiânia', '5201405', 'Aparecida de Goiânia'),
+        ('0221', 'Rio Verde', '5218805', 'Rio Verde'),
+        ('0941', 'Luziânia', '5212501', 'Luziânia'),
+    ),
+    'SP': (
+        ('0018', 'São Paulo', '3550308', 'São Paulo'),
+        ('1227', 'Campinas', '3509502', 'Bonfim'),
+        ('0004', 'Santos', '3548500', 'Santos'),
+        ('0028', 'Ribeirão Preto', '3543402', 'Ribeirão Preto'),
+        ('1512', 'Sorocaba', '3552205', 'Sorocaba Norte'),
+    ),
 }
+REGIOES = {'PE': 'Nordeste', 'DF': 'Centro-Oeste', 'MG': 'Sudeste', 'GO': 'Centro-Oeste', 'SP': 'Sudeste'}
+TOTAL_FATURAS = 100
+
+
+def codigos(*ufs):
+    return tuple(f'{uf}-{numero}' for uf in ufs for numero, *_ in AGENCIAS[uf])
+
+
+PERFIS = {
+    'DEMO-marcos': ('Marcos Oliveira', 'Gerente', 'checker', codigos('SP'), '10000'),
+    'DEMO-barbara': ('Bárbara Almeida', 'Gerente regional', 'checker', codigos(*AGENCIAS), '10000'),
+    'DEMO-luiz': ('Luiz Fernando', 'Assistente administrativo', 'maker', codigos('PE', 'MG', 'SP'), None),
+    'DEMO-camila': ('Camila Rocha', 'Assistente administrativo', 'maker', codigos('DF', 'GO'), None),
+    'DEMO-rafael': ('Rafael Costa', 'Gerente regional', 'checker', codigos('MG', 'GO'), '10000'),
+    'DEMO-fernanda': ('Fernanda Lima', 'Gerente', 'checker', codigos('PE'), '10000'),
+    'DEMO-pedro': ('Pedro Martins', 'Gerente com alçada reduzida', 'checker', codigos('PE')[:1], '10'),
+}
+RESPONSAVEIS = {
+    'PE': ('DEMO-luiz', 'DEMO-fernanda'),
+    'DF': ('DEMO-camila', 'DEMO-barbara'),
+    'MG': ('DEMO-luiz', 'DEMO-rafael'),
+    'GO': ('DEMO-camila', 'DEMO-rafael'),
+    'SP': ('DEMO-luiz', 'DEMO-marcos'),
+}
+
+
+class ErroSeed(RuntimeError):
+    pass
 
 
 def garantir(session, model, chave, **campos):
@@ -48,25 +119,20 @@ def garantir(session, model, chave, **campos):
         session.add(registro)
         session.flush()
     elif any(getattr(registro, k) != v for k, v in campos.items()):
-        raise RuntimeError(f'Cadastro existente incompatível em {model.__name__}. Dados preservados.')
+        raise ErroSeed(f'Cadastro existente incompatível em {model.__name__}. Dados preservados.')
     return registro
 
 
 def provisionar(session, acessos):
     prefixos, usuarios, concessionarias = {}, {}, {}
-    for sigla, municipio in [('REC', 'Recife'), ('PAU', 'Paulista')]:
-        local = garantir(session, Localidade, {'codigo_localidade': f'PUB-DEMO-{sigla}'},
-                         estado='PE', municipio=municipio, regiao='Nordeste')
-        diretoria = garantir(session, Prefixo, {'codigo_prefixo': f'PUB-DEMO-DIR-{sigla}'},
-                             nome=f'Diretoria fictícia {sigla}', tipo_prefixo='diretoria',
-                             situacao='ativo', id_localidade=local.id_localidade)
-        super_ = garantir(session, Prefixo, {'codigo_prefixo': f'PUB-DEMO-SUP-{sigla}'},
-                          nome=f'Superintendência fictícia {sigla}', tipo_prefixo='superintendencia',
-                          situacao='ativo', id_localidade=local.id_localidade, id_diretoria=diretoria.id_prefixo)
-        prefixos[sigla] = garantir(session, Prefixo, {'codigo_prefixo': f'{sigla}-DEMO'},
-                                    nome=f'Unidade fictícia {municipio}', tipo_prefixo='agencia',
-                                    situacao='ativo', id_localidade=local.id_localidade,
-                                    id_superintendencia=super_.id_prefixo, id_diretoria=diretoria.id_prefixo)
+    for uf, agencias in AGENCIAS.items():
+        for numero, municipio, ibge, nome in agencias:
+            codigo = f'{uf}-{numero}'
+            local = garantir(session, Localidade, {'codigo_localidade': ibge},
+                             estado=uf, municipio=municipio, regiao=REGIOES[uf])
+            prefixos[codigo] = garantir(session, Prefixo, {'codigo_prefixo': codigo},
+                                       nome=nome, tipo_prefixo='agencia', situacao='ativo',
+                                       id_localidade=local.id_localidade)
     for tipo, cnpj in [('agua', '00000000000980'), ('energia', '00000000000981')]:
         concessionaria = garantir(session, Concessionaria, {'cnpj': cnpj},
                                   razao_social=f'FORNECEDORA FICTICIA {tipo.upper()} DEMO',
@@ -75,23 +141,22 @@ def provisionar(session, acessos):
         regra = garantir(session, RegraCalculo, {'nome_regra': f'Publicação DEMO {tipo}', 'versao': '1'},
                          categoria=tipo, situacao='ativa', data_inicio_vigencia=INICIO)
         for sigla, prefixo in prefixos.items():
-            for sufixo in ('', '-02'):
-                garantir(session, UnidadeConsumidora,
-                         {'id_concessionaria': concessionaria.id_concessionaria,
-                          'unidade_consumidora': unidade(sigla, tipo) + sufixo},
-                         id_prefixo=prefixo.id_prefixo, ativo=True, endereco_referencia='Endereço fictício DEMO')
+            garantir(session, UnidadeConsumidora,
+                     {'id_concessionaria': concessionaria.id_concessionaria,
+                      'unidade_consumidora': unidade(sigla, tipo)},
+                     id_prefixo=prefixo.id_prefixo, ativo=True, endereco_referencia='Endereço fictício DEMO')
             garantir(session, PerfilProcessamento, {'id_prefixo': prefixo.id_prefixo, 'tipo_servico': tipo},
                      id_regra=regra.id_regra, id_concessionaria=concessionaria.id_concessionaria,
                      estrategia='VALOR_INTEGRAL' if tipo == 'agua' else 'COEFICIENTE',
                      parametros={} if tipo == 'agua' else {'coeficiente': '1.10'},
                      situacao='ativo', data_inicio_vigencia=INICIO)
-    for matricula, (nome, funcao, siglas) in PERFIS.items():
+    for matricula, (nome, cargo, funcao, siglas, limite) in PERFIS.items():
         alcada = None
-        if funcao in {'checker', 'limite-baixo'}:
-            alcada = garantir(session, Alcada, {'nome_nivel': f'Publicação DEMO {funcao}'},
-                              limite_financeiro=Decimal('10000' if funcao == 'checker' else '10'),
+        if limite is not None:
+            alcada = garantir(session, Alcada, {'nome_nivel': f'Publicação DEMO {limite}'},
+                              limite_financeiro=Decimal(limite),
                               data_inicio_vigencia=INICIO)
-        user = garantir(session, Usuario, {'matricula': matricula}, nome=nome, funcao=funcao, situacao='ativo',
+        user = garantir(session, Usuario, {'matricula': matricula}, nome=nome, cargo=cargo, funcao=funcao, situacao='ativo',
                         id_prefixo=prefixos[siglas[0]].id_prefixo, id_alcada=alcada.id_alcada if alcada else None)
         usuarios[matricula] = user
         for i, sigla in enumerate(siglas):
@@ -100,7 +165,7 @@ def provisionar(session, acessos):
         atuais = session.scalars(select(UsuarioPrefixo).where(
             UsuarioPrefixo.id_usuario == user.id_usuario, UsuarioPrefixo.ativo.is_(True))).all()
         if {v.id_prefixo for v in atuais} != {prefixos[s].id_prefixo for s in siglas}:
-            raise RuntimeError('Usuário DEMO existente com vínculos externos ao seed.')
+            raise ErroSeed('Usuário DEMO existente com vínculos externos ao seed.')
         valores = acessos[matricula]
         cred = session.get(CredencialDemo, user.id_usuario)
         if cred is None:
@@ -108,7 +173,7 @@ def provisionar(session, acessos):
                                        fator_hash=hash_secret(valores['segundo_fator'])))
         elif not (verify_secret(valores['senha'], cred.senha_hash)
                   and verify_secret(valores['segundo_fator'], cred.fator_hash)):
-            raise RuntimeError('As credenciais existentes não correspondem ao arquivo informado.')
+            raise ErroSeed('As credenciais existentes não correspondem ao arquivo informado.')
     return prefixos, usuarios, concessionarias
 
 
@@ -131,105 +196,225 @@ def imagem(leitura):
     return buf
 
 
-def popular(session, acessos, storage, arquivos):
-    # Serializa instâncias deste seed. A transação cobre cadastro, interpretação e decisões.
-    session.execute(text('SELECT pg_advisory_xact_lock(83329501)'))
+def popular(session, acessos, storage, arquivos, limite=TOTAL_FATURAS):
+    session.info['ufs_documentais'] = tuple(AGENCIAS)
     prefixos, usuarios, fornecedoras = provisionar(session, acessos)
     jornada = JornadaDemoService(session)
     leitura_service = InterpretacaoDocumentalService(session)
-    existentes = set(session.scalars(select(Documento.origem).where(Documento.origem.like(f'{ORIGEM}:%'))))
+    existentes = set(session.scalars(select(Documento.origem).where(
+        Documento.origem.startswith(f'{ORIGEM}:', autoescape=True))))
+    salvar = storage.save_new if storage.provider == 'r2' else storage.save
     total = 0
-    for sigla, prefixo in prefixos.items():
-        maker = usuarios['DEMO-maker' if sigla == 'REC' else 'DEMO-maker-paulista']
+    for indice, (codigo, prefixo) in enumerate(prefixos.items()):
+        uf = prefixo.localidade.estado
+        maker, checker = (usuarios[m] for m in RESPONSAVEIS[uf])
         mk = ContextoDocumental(id_usuario=maker.id_usuario, id_prefixo=prefixo.id_prefixo)
-        ck = ContextoDocumental(id_usuario=usuarios['DEMO-checker'].id_usuario, id_prefixo=prefixo.id_prefixo)
-        for mes in range(5, 11):
-            casos = [(tipo, '') for tipo in fornecedoras]
-            if mes == 10:
-                casos.extend((tipo, ':aprovada') for tipo in fornecedoras)
-            for tipo, extra in casos:
-                concessionaria = fornecedoras[tipo]
-                origem = f'{ORIGEM}:{sigla}:{mes}:{tipo}{extra}'
-                if origem in existentes:
-                    continue
-                energia = tipo == 'energia'
-                leitura = LeituraDocumental(
-                    tipo_documento='ENERGIA' if energia else 'AGUA', concessionaria=concessionaria.razao_social,
-                    numero_documento=f'FICTICIA-{sigla}-{mes:02}-{tipo.upper()}' + ('-02' if extra else ''),
-                    unidade_consumidora=unidade(sigla, tipo) + ('-02' if extra else ''), competencia=f'2026-{mes:02}',
-                    municipio=prefixo.localidade.municipio, uf='PE', endereco_unidade='Endereço fictício DEMO',
-                    data_emissao=date(2026, mes, 5), data_vencimento=date(2026, mes + 1, 20),
-                    valor_total=Decimal((440 if energia else 170) + mes * 19 + (48 if sigla == 'PAU' else 0)),
-                    consumo=Decimal((350 if energia else 13) + mes * (11 if energia else 2)),
-                    unidade_consumo='kWh' if energia else 'm3',
-                )
-                key = storage.save(imagem(leitura), 'fatura-ficticia.png', 'image/png')
-                arquivos.append(key)
-                doc = Documento(tipo_documento=leitura.tipo_documento, formato='png', origem=origem,
-                                data_recebimento=datetime.now(timezone.utc).replace(tzinfo=None),
-                                caminho_arquivo=key, storage_key=key, storage_provider=storage.provider,
-                                id_prefixo_contexto=mk.id_prefixo, id_usuario_contexto=mk.id_usuario)
-                session.add(doc)
-                session.flush()
-                id_ = doc.id_documento
-                leitura_service.registrar(id_, leitura, mk, commit=False)
-                jornada.confirmar(id_, mk, {}, True, commit=False)
-                jornada.calcular(id_, mk, commit=False)
-                # Outubro tem uma pendência e uma devolução em cada prefixo.
-                if mes == 10 and energia and not extra:
-                    jornada.decidir(id_, ck, 'rejeitado', '', 'Conferir consumo da fatura fictícia', commit=False)
-                elif mes != 10 or extra:
-                    if mes == 9 and energia:
-                        jornada.decidir(id_, ck, 'rejeitado', '', 'Conferir dados do documento fictício', commit=False)
-                        jornada.confirmar(id_, mk, {}, True, commit=False)
-                        jornada.calcular(id_, mk, commit=False)
-                    jornada.decidir(id_, ck, 'aprovado', 'Somente demonstração', commit=False)
-                total += 1
+        ck = ContextoDocumental(id_usuario=checker.id_usuario, id_prefixo=prefixo.id_prefixo)
+        for deslocamento, tipo in enumerate(('agua', 'energia', 'agua', 'energia')):
+            mes = (indice + 3 * deslocamento) % 12 + 1
+            origem = f'{ORIGEM}:{codigo}:{mes:02}:{tipo}'
+            if origem in existentes:
+                continue
+            if total == limite:
+                return total
+            concessionaria = fornecedoras[tipo]
+            energia = tipo == 'energia'
+            leitura = LeituraDocumental(
+                tipo_documento='ENERGIA' if energia else 'AGUA', concessionaria=concessionaria.razao_social,
+                numero_documento=f'FICTICIA-{codigo}-{mes:02}-{tipo.upper()}',
+                unidade_consumidora=unidade(codigo, tipo), competencia=f'2026-{mes:02}',
+                municipio=prefixo.localidade.municipio, uf=uf, endereco_unidade='Endereço fictício DEMO',
+                data_emissao=date(2026, mes, 5), data_vencimento=date(2026, mes, 25),
+                valor_total=Decimal((440 if energia else 170) + mes * 19 + indice * 7) + Decimal('0.35'),
+                consumo=Decimal((350 if energia else 13) + mes * (11 if energia else 2) + indice),
+                unidade_consumo='kWh' if energia else 'm3',
+            )
+            key = salvar(imagem(leitura), 'fatura-ficticia.png', 'image/png')
+            arquivos.append(key)
+            doc = Documento(tipo_documento=leitura.tipo_documento, formato='png', origem=origem,
+                            data_recebimento=datetime.now(timezone.utc).replace(tzinfo=None),
+                            caminho_arquivo=key, storage_key=key, storage_provider=storage.provider,
+                            id_prefixo_contexto=mk.id_prefixo, id_usuario_contexto=mk.id_usuario)
+            session.add(doc)
+            session.flush()
+            leitura_service.registrar(doc.id_documento, leitura, mk, commit=False)
+            jornada.confirmar(doc.id_documento, mk, {}, True, commit=False)
+            jornada.calcular(doc.id_documento, mk, commit=False, demo=True)
+            jornada.decidir(doc.id_documento, ck, 'aprovado', 'Fatura fictícia de demonstração', commit=False)
+            total += 1
     return total
 
 
-def credenciais(path):
-    if path.exists():
-        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
-            raise RuntimeError('O arquivo de acesso deve ser privado (modo 0600) e regular.')
-        return json.loads(path.read_text())
-    acessos = {m: dict(senha=secrets.token_urlsafe(24), segundo_fator=f'{secrets.randbelow(10**8):08}')
-               for m in PERFIS}
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), 'w') as target:
-        json.dump(acessos, target, indent=2)
+def abrir_privado(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_uid != os.geteuid()):
+            raise ErroSeed('Use arquivos privados regulares, do usuário atual, com modo 0600.')
+        return os.fdopen(fd, encoding='utf-8')
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def credenciais(path, *, criar):
+    try:
+        with abrir_privado(path) as source:
+            acessos = json.load(source)
+    except FileNotFoundError:
+        if not path.parent.is_dir() or not os.access(path.parent, os.W_OK | os.X_OK):
+            raise ErroSeed('O diretório do arquivo de acessos deve existir e permitir gravação.') from None
+        if not criar:
+            return None
+        acessos = {m: dict(senha=secrets.token_urlsafe(24), segundo_fator=f'{secrets.randbelow(10**8):08}')
+                   for m in PERFIS}
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as target:
+                json.dump(acessos, target, indent=2)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+    except (OSError, ValueError):
+        raise ErroSeed('Não foi possível ler o arquivo privado de acessos.') from None
+    if (not isinstance(acessos, dict) or set(acessos) != PERFIS.keys()
+            or any(not isinstance(v, dict) or set(v) != {'senha', 'segundo_fator'}
+                   or not all(isinstance(campo, str) and campo for campo in v.values())
+                   for v in acessos.values())):
+        raise ErroSeed('Arquivo de acessos incompatível com os perfis do seed.')
     return acessos
 
 
-def main():
+def configurar(args):
+    if args.arquivo_ambiente is None:
+        env = AMBIENTE_INICIAL
+    else:
+        try:
+            with abrir_privado(args.arquivo_ambiente) as source:
+                env = dotenv_values(stream=source, interpolate=False)
+        except (OSError, ValueError):
+            raise ErroSeed('Não foi possível ler o arquivo privado de ambiente.') from None
+    try:
+        url = make_url(database_url(env.get('DATABASE_URL') or ''))
+    except (ArgumentError, ValueError, TypeError):
+        raise ErroSeed('DATABASE_URL inválida.') from None
+    if (env.get('DEMO_MODE') != 'true' or url.drivername != 'postgresql+psycopg'
+            or not url.host or not url.database or not url.database.endswith('_demo')):
+        raise ErroSeed('Informe DATABASE_URL PostgreSQL dedicada e DEMO_MODE=true.')
+    if (set(url.query) - {'sslmode', 'sslrootcert', 'channel_binding'}
+            or any(not isinstance(value, str) or not value for value in url.query.values())
+            or any(os.environ.get(k) for k in ('PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS'))):
+        raise ErroSeed('Use host explícito e somente parâmetros TLS na URL.')
+    remoto = url.host not in HOSTS_LOCAIS
+    if remoto:
+        host_neon = re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)*\.neon\.tech', url.host)
+        if (url.database != BANCO_REMOTO or not host_neon
+                or url.query.get('sslmode') != 'verify-full'
+                or not url.username or not url.password or args.arquivo_ambiente is None
+                or args.confirmar_remoto != f'{url.host}/{url.database}'
+                or AMBIENTE_INICIAL.get('BB_SEED_REMOTO_DEDICADO') != 'true'):
+            raise ErroSeed('Neon exige autorização dedicada, confirmação HOST/BANCO, '
+                           'bb_contas_ia_demo, arquivo privado e sslmode=verify-full.')
+        url = url.update_query_dict({
+            'sslrootcert': url.query.get('sslrootcert', certifi.where()),
+            'gssencmode': 'disable',
+        })
+    elif args.confirmar_remoto is not None:
+        raise ErroSeed('A confirmação remota exige uma conexão Neon.')
+    try:
+        config = Settings(env)
+    except (ValueError, AttributeError, TypeError):
+        raise ErroSeed('Configuração do ambiente DEMO inválida ou incompleta.') from None
+    if remoto:
+        endpoint = urlsplit(config.r2_endpoint)
+        if (config.document_storage_provider != 'r2' or config.r2_bucket != BUCKET_DEMO
+                or not re.fullmatch(r'[a-f0-9]{32}\.r2\.cloudflarestorage\.com', endpoint.netloc)):
+            raise ErroSeed(f'Neon DEMO exige R2 privado no bucket {BUCKET_DEMO} e endpoint de conta Cloudflare.')
+    return url, config, remoto
+
+
+def verificar_banco(session, banco):
+    if session.scalar(text('SELECT current_database()')) != banco:
+        raise ErroSeed('O banco conectado difere do banco autorizado.')
+    revisoes = set(session.scalars(text('SELECT version_num FROM public.alembic_version')))
+    if revisoes != {REVISAO_DEMO}:
+        raise ErroSeed(f'O banco DEMO deve estar na revisão {REVISAO_DEMO}.')
+
+
+def verificar_carga_anterior(session):
+    if session.scalar(select(Prefixo.id_prefixo).where(
+            Prefixo.codigo_prefixo.in_(('REC-DEMO', 'PAU-DEMO'))).limit(1)) is not None:
+        raise ErroSeed('Carga anterior de publicação encontrada. Use uma base DEMO limpa e migrada.')
+
+
+def executar(sessoes, url, storage, args):
+    arquivos = []
+    commit_iniciado = False
+    try:
+        with sessoes.begin() as session:
+            if args.dry_run:
+                session.execute(text('SET TRANSACTION READ ONLY'))
+            session.execute(text('SET LOCAL search_path TO public, pg_temp'))
+            verificar_banco(session, url.database)
+            if args.dry_run:
+                verificar_carga_anterior(session)
+                credenciais(args.arquivo_acessos, criar=False)
+                return None
+            # A trava serializa o seed até o commit ou rollback, inclusive a criação dos acessos.
+            session.execute(text('SELECT pg_advisory_xact_lock(83329501)'))
+            verificar_carga_anterior(session)
+            acessos = credenciais(args.arquivo_acessos, criar=True)
+            total = popular(session, acessos, storage, arquivos, args.tamanho_lote)
+            session.flush()
+            commit_iniciado = True
+        return total
+    except BaseException as exc:
+        sqlstate = getattr(exc.orig, 'sqlstate', None) if isinstance(exc, DBAPIError) else None
+        rejeitado = sqlstate and sqlstate.startswith(('23', '40')) and sqlstate != '40003'
+        if commit_iniciado and not rejeitado:
+            for key in arquivos:
+                print(f'Commit sem confirmação; arquivo preservado para conferência: {key}', file=sys.stderr)
+        else:
+            for key in reversed(arquivos):
+                try:
+                    storage.delete(key)
+                except Exception:
+                    print(f'Falha ao remover arquivo criado pelo seed: {key}', file=sys.stderr)
+        raise
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ambiente-demo', action='store_true', required=True)
+    parser.add_argument('--arquivo-ambiente', type=Path, help='Arquivo dotenv privado (0600)')
     parser.add_argument('--arquivo-acessos', type=Path, required=True)
     parser.add_argument('--confirmar-remoto', metavar='HOST/BANCO')
-    args = parser.parse_args()
-    url = make_url(settings.database_url)
-    if (not TARGET_EXPLICITO or not settings.demo_mode or url.get_backend_name() != 'postgresql'
-            or not url.database or not url.database.endswith('_demo')):
-        parser.error('Informe DATABASE_URL de um PostgreSQL dedicado com sufixo _demo e DEMO_MODE=true.')
-    # Impede que parâmetros do driver redirecionem a conexão para outro host.
-    if (set(url.query) - {'sslmode', 'sslrootcert'} or not url.host
-            or any(os.environ.get(k) for k in ('PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE'))):
-        parser.error('Use um host explícito na URL e somente parâmetros TLS.')
-    if url.host not in {'localhost', '127.0.0.1', '::1'}:
-        if ('neon' in url.host.casefold() or url.query.get('sslmode') != 'verify-full'
-                or args.confirmar_remoto != f'{url.host}/{url.database}'
-                or not REMOTO_EXPLICITO):
-            parser.error('Banco remoto exige TLS verificado, confirmação host/banco e autorização dedicada. Neon está bloqueado.')
-    acessos = credenciais(args.arquivo_acessos)
-    storage = get_document_storage()
-    arquivos = []
+    parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--tamanho-lote', type=int, default=TOTAL_FATURAS, metavar='N',
+                        help='Máximo de faturas novas nesta execução (1 a 100, padrão 100)')
+    args = parser.parse_args(argv)
+    if not 1 <= args.tamanho_lote <= TOTAL_FATURAS:
+        parser.error('--tamanho-lote deve estar entre 1 e 100.')
+
     try:
-        with SessionLocal.begin() as session:
-            total = popular(session, acessos, storage, arquivos)
-    except Exception:
-        for key in arquivos:
-            storage.delete(key)
-        raise
-    print(f'{total} faturas fictícias criadas. Acessos no arquivo privado informado.')
+        url, config, _ = configurar(args)
+        storage = get_document_storage(configuration=config)
+        engine = create_engine(url, hide_parameters=True, isolation_level='READ COMMITTED',
+                               connect_args={'connect_timeout': 10})
+        try:
+            total = executar(sessionmaker(bind=engine, autoflush=False), url, storage, args)
+        finally:
+            engine.dispose()
+    except (ErroSeed, DocumentStorageError) as exc:
+        parser.exit(1, f'{exc}\n')
+    except Exception as exc:
+        parser.exit(1, f'Seed interrompido ({type(exc).__name__}). Confira a configuração e o estado da operação.\n')
+    if args.dry_run:
+        destino_storage = f'R2 ({storage.bucket})' if storage.provider == 'r2' else storage.provider
+        print(f'Dry-run concluído em {url.host}/{url.database}. Storage {destino_storage} validado localmente.')
+    else:
+        print(f'{total} faturas fictícias criadas. Acessos no arquivo privado informado.')
 
 
 if __name__ == '__main__':

@@ -80,7 +80,7 @@ export function Topbar() {
         </label>
         <div className="greeting">
           <strong>Olá, {session?.usuario.nome}!</strong>
-          <span>Veja um resumo das atividades da sua agência.</span>
+          <span>Ambiente demonstrativo · Valores e consumos fictícios.</span>
         </div>
       </div>
       <div className="header-tools">
@@ -88,7 +88,7 @@ export function Topbar() {
         <span className="header-icon" role="img" aria-label="Configurações demonstrativas" title="Configurações demonstrativas"><Settings size={22} /></span>
         <div className="profile">
           <img className="avatar" src="/assets/avatar-demo.png" alt="Perfil DEMO" />
-          <div className="profile-details"><strong>{session?.usuario.nome}</strong><small>{session?.usuario.funcao}</small><small>{prefix ? `Prefixo ${prefix.codigo_prefixo}` : "Selecione uma unidade"}</small></div>
+          <div className="profile-details"><strong>{session?.usuario.nome}</strong><small>{session?.usuario.cargo ?? session?.usuario.funcao}</small><small>{prefix ? `Prefixo ${prefix.codigo_prefixo}` : "Selecione uma unidade"}</small></div>
           {session && session.prefixos.length > 1
             ? <select aria-label="Prefixo ativo" value={session.id_prefixo_ativo ?? ''} disabled={changingPrefix}
                 onChange={e => { setError(""); void selectPrefix(Number(e.target.value)).catch(e => setError(errorMessage(e))); }}>

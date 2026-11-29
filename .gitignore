@@ -10,3 +10,6 @@ frontend/.env.*.local
 frontend/dist/
 *demo-acessos*.json
 *demo-credentials*.json
+
+# Credenciais privadas do Neon DEMO
+/backend/.env.neon-demo

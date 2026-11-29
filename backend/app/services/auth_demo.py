@@ -79,7 +79,7 @@ def session_view(session, auth, user):
         UsuarioPrefixo.id_usuario == user.id_usuario, UsuarioPrefixo.ativo.is_(True),
         UsuarioPrefixo.principal.is_(True)))
     return dict(usuario=dict(id_usuario=user.id_usuario, matricula=user.matricula,
-        nome=user.nome, funcao=user.funcao), prefixos=[dict(id_prefixo=p.id_prefixo,
+        nome=user.nome, cargo=user.cargo, funcao=user.funcao), prefixos=[dict(id_prefixo=p.id_prefixo,
         codigo_prefixo=p.codigo_prefixo, nome=p.nome) for p in prefixes],
         id_prefixo_principal=principal if principal in ids else None,
         id_prefixo_ativo=selected, expira_em=auth.expira_em)

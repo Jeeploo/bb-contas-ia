@@ -41,6 +41,13 @@ class R2DocumentStorage:
         return key
 
     def save(self, source, filename, content_type):
+        return self._save(source, filename, content_type, create_only=False)
+
+    def save_new(self, source, filename, content_type):
+        """Cria um objeto exclusivo para uma operação que pode precisar de compensação."""
+        return self._save(source, filename, content_type, create_only=True)
+
+    def _save(self, source, filename, content_type, *, create_only):
         from app.processing.arquivo_documental import mime_arquivo, validar_arquivo
         mime = mime_arquivo(filename, content_type)
         data = source.read(self.max_size + 1)
@@ -50,9 +57,19 @@ class R2DocumentStorage:
             raise EmptyDocumentError('Arquivo vazio')
         validar_arquivo(data, mime)
         key = f'documentos/{uuid4().hex}/{hashlib.sha256(data).hexdigest()}{Path(filename).suffix.lower()}'
+        write_id = uuid4().hex if create_only else None
+        conditions = {'IfNoneMatch': '*', 'Metadata': {'write-id': write_id}} if create_only else {}
         try:
-            self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=mime)
-        except (BotoCoreError, ClientError, OSError):
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=mime, **conditions)
+        except (BotoCoreError, ClientError, OSError) as exc:
+            if create_only:
+                if isinstance(exc, ClientError) and exc.response.get('Error', {}).get('Code') in {
+                    'PreconditionFailed', '412', 'ObjectLockedByBucketPolicy',
+                }:
+                    raise DocumentStorageError('Criação R2 recusada; objeto existente preservado.') from None
+                raise DocumentStorageError(
+                    f'Criação R2 sem confirmação para a chave {key} (write-id {write_id}).'
+                ) from None
             raise DocumentStorageError('Não foi possível armazenar o documento') from None
         return key
 

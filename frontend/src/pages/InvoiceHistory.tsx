@@ -26,7 +26,6 @@ const STATUS: OpcaoFiltro<FiltroStatus>[] = [
 const PRIORIDADE: Record<StatusFatura['id'], number> = { revisao_necessaria: 0, em_processamento: 1, desconhecido: 2, validada: 3 };
 
 const tipoLabel = (tipo: string) => tipo === 'agua' ? 'Água' : 'Energia';
-const prefixoNumero = (prefixo: string) => prefixo.match(/\d+/)?.[0] ?? prefixo;
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** Filtros iniciais; a busca do topo (?busca=) procura em todo o período. */
@@ -60,7 +59,7 @@ export function InvoiceHistory() {
     return linhas
       .filter(l => noPeriodoEAno(l.confirmacao, filtros.periodo, filtros.ano)
         && (filtros.status === 'todos' || l.statusInfo.id === filtros.status)
-        && (!termo || semAcento([l.codigo, l.id_fatura, tipoLabel(l.tipo), l.competencia, prefixoNumero(l.prefixo),
+        && (!termo || semAcento([l.codigo, l.id_fatura, tipoLabel(l.tipo), l.competencia, l.prefixo,
           l.solicitado_por, l.confirmado_por, l.statusInfo.label].join(' ')).includes(termo)))
       .sort((a, b) => PRIORIDADE[a.statusInfo.id] - PRIORIDADE[b.statusInfo.id]
         || (a.vencimento?.getTime() ?? Infinity) - (b.vencimento?.getTime() ?? Infinity)
@@ -91,7 +90,7 @@ export function InvoiceHistory() {
                 <td><StatusBadge status={f.statusInfo} /></td>
                 <td className="fatura-codigo">{f.codigo}</td>
                 <td><TipoFatura agua={f.tipo === 'agua'} tipo={tipoLabel(f.tipo)} /></td>
-                <td>{prefixoNumero(f.prefixo)}</td>
+                <td>{f.prefixo}</td>
                 <td>{f.valor_original === null ? "—" : money(f.valor_original)}</td>
                 <td>{f.valor_calculado === null ? "—" : money(f.valor_calculado)}</td>
                 <td>{f.solicitado_por}</td>

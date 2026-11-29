@@ -21,6 +21,7 @@ class Usuario(Base):
     id_usuario: Mapped[int] = mapped_column(primary_key=True)
     matricula: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     nome: Mapped[str] = mapped_column(String, nullable=False)
+    cargo: Mapped[str | None] = mapped_column(String, nullable=True)
     funcao: Mapped[str] = mapped_column(String, nullable=False)
     situacao: Mapped[str] = mapped_column(String, nullable=False)
     id_alcada: Mapped[int | None] = mapped_column(
