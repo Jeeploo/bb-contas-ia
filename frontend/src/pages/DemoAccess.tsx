@@ -25,7 +25,7 @@ export function DemoAccess() {
   const [error, setError] = useState("");
   async function submit() {
     setError(""); setBusy(true);
-    try { await auth.login(matricula, senha, fator); setSenha(""); setFator(""); navigate('/pagamentos', {replace:true}); }
+    try { await auth.login(matricula, senha, fator); setSenha(""); setFator(""); navigate('/inicio', {replace:true}); }
     catch (e) { setError(errorMessage(e)); setSenha(""); setFator(""); }
     finally { setBusy(false); }
   }

@@ -63,19 +63,19 @@ test('alertas oferecem quatro variantes centralizadas', () => {
 import { journeyStep } from '../src/utils/journey';
 import { PaymentStepper } from '../src/components/payment/PaymentStepper';
 import { ConcessionariaReview, AssociarConcessionariaModal } from '../src/components/payment/ConcessionariaReview';
-test('envio e revisão cadastral permanecem na etapa 3 sem conclusão visual', () => {
+test('persistência distingue validação e o stepper mostra as duas etapas visuais', () => {
   assert.equal(journeyStep(),1);
   assert.equal(journeyStep(review),2);
   const sent = {...review, historico_validacao_documental:[{evento:'ENVIADO_PARA_VALIDACAO'}]};
   assert.equal(journeyStep(sent),3);
   assert.equal(journeyStep({...sent,situacao_validacao:'revisao_cadastral_pendente'}),3);
-  const html=renderToStaticMarkup(<PaymentStepper step={journeyStep(sent)} />);
-  assert.ok(html.includes('aria-current="step"><span>3</span>'));
+  const html=renderToStaticMarkup(<PaymentStepper step={2} />);
+  assert.ok(html.includes('aria-current="step"><span>2</span>'));
   assert.ok(!html.includes('aria-current="step"><span>4</span>'));
 });
 test('validação exibe nome extraído e ação de associação', () => {
   const html=renderToStaticMarkup(<ConcessionariaReview extracao={review} nome="COMPANHIA ENERGÉTICA DE PERNAMBUCO" busy={false} onAssociate={()=>{}} onCalculate={()=>{}} />);
-  for (const text of ['Documento enviado para validação','Pendência cadastral','Associar concessionária','COMPANHIA ENERGÉTICA DE PERNAMBUCO']) assert.ok(html.includes(text));
+  for (const text of ['Validação e cálculo','Pendência cadastral','Associar concessionária','COMPANHIA ENERGÉTICA DE PERNAMBUCO']) assert.ok(html.includes(text));
   assert.ok(html.includes('Calcular fatura'));
   assert.ok(html.includes('(opcional)'));
 });
@@ -149,7 +149,7 @@ test('resultado mostra base, diferença, regra e memória, e conclusão oferece 
   const summary=renderToStaticMarkup(<CalculationSummary calculo={calculation} />);
   for (const text of ['100,00','90,00','Diferença:','10,00','COEFICIENTE','1.111111','Ver detalhes do cálculo']) assert.ok(summary.includes(text),text);
   const html=renderToStaticMarkup(<ConfirmationCard fields={[]} calculo={calculation} onReset={()=>{}} />);
-  for (const text of ['Processamento concluído','Checker','Nova fatura']) assert.ok(html.includes(text));
+  for (const text of ['Fatura enviada ao Checker','Nova fatura']) assert.ok(html.includes(text));
 });
 test('unidade sem vínculo preserva dados e permite continuar', () => {
   const e={...review,pendencias:[{tipo:'VINCULO_UNIDADE',mensagem:'Unidade consumidora sem vínculo cadastral ativo.',bloqueia_envio_validacao:false,bloqueia_calculo:false}]};
@@ -219,7 +219,7 @@ test('fila ordena por data/hora decrescente apenas com pendentes sem alterar a e
 });
 test('resumo mantém documento, dados completos e ações fora da renderização inicial', () => {
   const html=renderToStaticMarkup(<CheckerInvoice journey={checkerJourney('processamento_concluido')} reload={()=>{}} expanded={false} onToggle={()=>{}} />);
-  for(const text of ['aria-expanded="false"','checker-status pending','Pendente','Concessionária confirmada','Maker #42','100,00','90,00','10,00','Data/hora','Prefixo / unidade','checker-card-top','checker-fields','checker-action','Analisar']) assert.ok(html.includes(text),text);
+  for(const text of ['aria-expanded="false"','checker-status-icone pending','Pendente','Maker #42','100,00','checker-acao','Analisar']) assert.ok(html.includes(text),text);
   for(const text of ['Analisar fatura','<object','<img','Dados completos extraídos','Aprovar','Devolver para ajuste','Documento enviado']) assert.ok(!html.includes(text),text);
 });
 test('status e ação compacta são preservados no resumo', () => {
@@ -229,13 +229,13 @@ test('status e ação compacta são preservados no resumo', () => {
     ['rejeitada_checker','rejected','Rejeitado','Ver detalhes'],
   ]) {
     const html = renderToStaticMarkup(<CheckerInvoice journey={checkerJourney(status)} reload={()=>{}} expanded={false} onToggle={()=>{}} />);
-    for (const text of [`checker-status ${tone}`,label,action]) assert.ok(html.includes(text),text);
+    for (const text of [`checker-status-icone ${tone}`,label,action]) assert.ok(html.includes(text),text);
   }
 });
 test('expansão mostra documento, memória, pendências e ações somente para pendentes', () => {
   for(const status of ['processamento_concluido','confirmada_checker','rejeitada_checker']) {
     const html=renderToStaticMarkup(<CheckerInvoice journey={checkerJourney(status)} reload={()=>{}} expanded onToggle={()=>{}} />);
-    for(const text of ['aria-expanded="true"','role="region"','<object','Dados completos extraídos','Ver detalhes do cálculo','Pendências e alertas']) assert.ok(html.includes(text),text);
+    for(const text of ['aria-expanded="true"','role="region"','Zoom do documento','Dados da fatura','Ver detalhes do cálculo','Pendências e alertas']) assert.ok(html.includes(text),text);
     assert.equal(html.includes('Aprovar'),status==='processamento_concluido');
     assert.equal(html.includes('Devolver para ajuste'),status==='processamento_concluido');
   }
@@ -250,18 +250,21 @@ test('acordeão abre um item, troca o item aberto e permite recolher', () => {
   assert.equal(expanded,null);
 });
 
-import { ReportChart } from '../src/pages/Relatorios';
-test('relatórios mostram unidades separadas, valores acessíveis e estado vazio', () => {
-  for (const unit of ['kWh', 'm³', 'R$']) {
-    const html=renderToStaticMarkup(<ReportChart title={`Evolução em ${unit}`} unit={unit} line={unit !== 'R$'} rows={[{label:'2026-09',value:523},{label:'2026-10',value:600}]} />);
-    assert.ok(html.includes('role="img"'));
-    assert.ok(html.includes('2026-09: 523'));
-    assert.ok(html.includes(unit));
-    assert.ok(html.includes(unit === 'R$' ? '<rect' : '<polyline'));
+import { ConsumoTabela } from '../src/components/relatorios/ConsumoTabela';
+import { KpiCards } from '../src/components/relatorios/KpiCards';
+test('relatórios mostram consumo por unidade e indicadores financeiros', () => {
+  const linhas = [{ prefixo: 'REC-DEMO', nome: 'Agência fictícia', ano: 2026, mes: 9,
+    valores: { agua: 12.5, energia: 523 }, superPfx: '', superNome: '', dirPfx: '', dirNome: '',
+    atualizadoEm: '2026-09-25', responsavel: 'Checker DEMO' }];
+  for (const [tipo, unidade, valor] of [['agua', 'm³', '12,50'], ['energia', 'kWh', '523']] as const) {
+    const html = renderToStaticMarkup(<ConsumoTabela linhas={linhas} tipo={tipo} />);
+    assert.ok(html.includes(`Consumo (${unidade})`));
+    assert.ok(html.includes(valor));
   }
-  const empty=renderToStaticMarkup(<ReportChart title="Gasto mensal" unit="R$" rows={[]} />);
-  assert.ok(empty.includes('Sem dados no período.'));
-  assert.ok(!empty.includes('<svg'));
+  assert.ok(renderToStaticMarkup(<ConsumoTabela linhas={[]} tipo="agua" />).includes('Nenhum dado disponível'));
+  const ind = { valor: 700, anterior: null, variacao: null };
+  const html = renderToStaticMarkup(<KpiCards kpis={{ total: ind, original: ind, energia: ind, agua: null, faturas: { ...ind, valor: 1 } }} />);
+  for (const text of ['700,00', 'Sem período anterior', 'Fora do filtro']) assert.ok(html.includes(text), text);
 });
 test('devolvida e em correção retornam ao resumo mesmo com cálculo ou envio anteriores', () => {
   for (const status of ['rejeitada_checker','em_revisao']) {

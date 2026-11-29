@@ -13,6 +13,11 @@ from app.services.contexto_operacional import ContextoOperacionalService
 COOKIE = 'bb_demo_session'
 
 
+def is_checker(user):
+    funcao = user.funcao.casefold()
+    return 'checker' in funcao.split() or funcao == 'limite-baixo'
+
+
 def now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 

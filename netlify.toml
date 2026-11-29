@@ -1,0 +1,14 @@
+# Build do frontend autenticado. Configure VITE_API_URL na plataforma.
+[build]
+  base = "frontend"
+  command = "npm run build:demo"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Rotas do React (ex.: /relatorios/consumo) caem no index.html.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

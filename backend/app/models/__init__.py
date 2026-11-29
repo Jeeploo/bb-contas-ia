@@ -49,3 +49,5 @@ from app.models.unidade_consumidora import UnidadeConsumidora
 from app.models.auth_demo import CredencialDemo, SessaoDemo
 
 from app.models.concessionaria_alias import ConcessionariaAlias
+
+from app.models.notificacao_lida import NotificacaoLida

@@ -44,9 +44,6 @@ export function UploadArea({
             e.target.value = "";
           }}
         />
-        <small>
-          Leitura inteligente de PDF e imagens.
-        </small>
       </div>
       {error && (
         <p role="alert" className="notice error">

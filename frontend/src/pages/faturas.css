@@ -1,0 +1,31 @@
+/* Tela Faturas: selos de status e coluna Status fixa na rolagem horizontal.
+   Barra de filtros, código da fatura e selo de vencimento ficam em visual.css (compartilhados com o Checker).
+   Seletores com duas classes: esta folha pode carregar antes de styles.css/visual.css. */
+
+/* Selo só com ícone: círculo colorido do mesmo tamanho para os 3 status. */
+.status-fatura {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.status-fatura svg { flex: none; }
+.status-fatura--em_processamento { background: #fff4cc; color: #8a5a00; }
+.status-fatura--validada { background: #e3f6e8; color: #1e7b34; }
+.status-fatura--revisao_necessaria { background: #fde4e4; color: #c62828; }
+.status-fatura--desconhecido { background: #eef1f5; color: #5e6c80; }
+
+/* Status fixo à esquerda quando a tabela rola na horizontal. */
+.faturas-table th:first-child,
+.faturas-table td:first-child { position: sticky; left: 0; z-index: 1; }
+.faturas-table th:first-child { background: #f4f6fa; }
+.faturas-table td:first-child { background: #fff; box-shadow: 1px 0 0 #eef1f5; }
+.faturas-table tbody tr:hover td:first-child { background: #fafcff; }
+.faturas-table th, .faturas-table td { white-space: nowrap; }
+
+/* Tabela. */
+.card.faturas-lista { padding: 22px; }
+.table-wrap.faturas-table th { color: #1c2b45; font-size: 14px; font-weight: 700; }
+.table-wrap.faturas-table td { padding-top: 13px; padding-bottom: 13px; font-size: 14px; color: #1c2b45; }
+.faturas-vazio { margin: 16px 0 0; color: #5e6c80; }

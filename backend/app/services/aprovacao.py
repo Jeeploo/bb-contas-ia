@@ -6,9 +6,11 @@ from app.repositories.usuario import UsuarioRepository
 from app.schemas.aprovacao import AprovacaoCreate, AprovacaoUpdate
 from app.schemas.ordem_pagamento import OrdemPagamentoUpdate
 from app.services.base import BaseService
+from app.services.auth_demo import is_checker
 from app.services.exceptions import (
     ApprovalOrderChangeNotAllowedError,
     EntityNotFoundError,
+    ContextoOperacionalError,
     InsufficientApprovalLimitError,
     SelfApprovalNotAllowedError,
 )
@@ -32,6 +34,8 @@ class AprovacaoService(BaseService[Aprovacao, AprovacaoCreate, AprovacaoUpdate])
             raise EntityNotFoundError("Usuario", id_usuario)
         if ordem.id_usuario_criador == usuario.id_usuario:
             raise SelfApprovalNotAllowedError("O criador não pode decidir sobre a própria ordem")
+        if 'auth_scope' in self.session.info and not is_checker(usuario):
+            raise ContextoOperacionalError('Operação exclusiva do Checker.')
         decision = decisao.strip().lower() if decisao is not None else None
         if decision == "aprovado":
             if usuario.id_alcada is None:

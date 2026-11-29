@@ -25,6 +25,11 @@ class Prefixo(Base):
         ForeignKey("localidades.id_localidade"), nullable=False
     )
 
+    id_superintendencia: Mapped[int | None] = mapped_column(ForeignKey("prefixos.id_prefixo"))
+    id_diretoria: Mapped[int | None] = mapped_column(ForeignKey("prefixos.id_prefixo"))
+    superintendencia: Mapped[Prefixo | None] = relationship(foreign_keys=[id_superintendencia], remote_side=[id_prefixo])
+    diretoria: Mapped[Prefixo | None] = relationship(foreign_keys=[id_diretoria], remote_side=[id_prefixo])
+
     localidade: Mapped[Localidade] = relationship(back_populates="prefixos")
     contas: Mapped[list[ContaConsumo]] = relationship(back_populates="prefixo")
     usuarios: Mapped[list[Usuario]] = relationship(back_populates="prefixo")

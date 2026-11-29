@@ -1,5 +1,5 @@
 """Jornada documental DEMO persistida no histórico existente, sem cadastros fictícios."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from sqlalchemy import select
 from app.models import Documento, ExtracaoInteligente, Usuario, Alcada, Calculo, Prefixo
@@ -98,7 +98,7 @@ class JornadaDemoService:
             return self.resposta(document, extraction)
         return dict(documento=None, processamento=None, calculo=None)
 
-    def calcular(self, document_id, contexto):
+    def calcular(self, document_id, contexto, *, commit=True):
         try:
             document, extraction, prefix = self.obter(document_id, contexto)
             if extraction and extraction.situacao_validacao == 'rejeitada_checker':
@@ -131,13 +131,16 @@ class JornadaDemoService:
             extraction.situacao_validacao = 'processamento_concluido'
             if document.conta:
                 document.conta.situacao = 'pronta_checker'
-            self.session.commit()
+            if commit:
+                self.session.commit()
+            else:
+                self.session.flush()
             return calculation
         except Exception:
             self.session.rollback()
             raise
 
-    def confirmar(self, document_id, contexto, valores, enviar):
+    def confirmar(self, document_id, contexto, valores, enviar, *, commit=True):
         from app.schemas.dado_extraido import DadoExtraidoValidacao
         from app.schemas.item_extraido import ItemExtraidoValidacao
         from app.services.dado_extraido import DadoExtraidoService
@@ -169,7 +172,10 @@ class JornadaDemoService:
             else:
                 ValidacaoDocumentalService(self.session).revalidar(extraction, contexto)
             ContaConsumoService(self.session).criar_da_leitura(extraction)
-            self.session.commit()
+            if commit:
+                self.session.commit()
+            else:
+                self.session.flush()
             return self.resposta(document, extraction)
         except Exception:
             self.session.rollback()
@@ -194,7 +200,36 @@ class JornadaDemoService:
         rows = [self.resposta(e.documento, e) for e in extractions if evento(e, 'CALCULO_DEMO')]
         return sorted(rows, key=lambda r: r['calculo']['data_calculo'], reverse=True)
 
-    def decidir(self, document_id, contexto, decisao, observacao, motivo=""):
+    def historico(self, contexto):
+        """Uma linha por decisão do Checker, a partir do retrato gravado em DECISAO_CHECKER.
+        Reenvios do mesmo documento recebem sufixo de rodada: 12, 12-B, 12-C..."""
+        prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
+        extractions = self.session.scalars(select(ExtracaoInteligente).where(
+            ExtracaoInteligente.id_prefixo_contexto == prefix.id_prefixo)).all()
+        por_documento = {}
+        for e in extractions:
+            for d in e.historico_validacao_documental or []:
+                if d.get('evento') == 'DECISAO_CHECKER':
+                    por_documento.setdefault(e.id_documento, []).append((e, d))
+        rows = []
+        for id_documento, decisoes in por_documento.items():
+            decisoes.sort(key=lambda item: item[1].get('data') or '')
+            for rodada, (e, d) in enumerate(decisoes):
+                campos = {c.get('campo'): c.get('valor') for c in d.get('campos') or []}
+                calculo = d.get('calculo') or {}
+                maker = self.session.get(Usuario, e.documento.id_usuario_contexto) if e.documento.id_usuario_contexto else None
+                rows.append(dict(
+                    id_documento=id_documento, rodada=rodada + 1, formato=e.documento.formato,
+                    fatura=str(id_documento) + ('' if rodada == 0 else '-' + (chr(ord('A') + rodada) if rodada < 26 else str(rodada + 1))),
+                    tipo='energia' if 'ENERGIA' in str(campos.get('tipo_documento') or '').upper() else 'agua',
+                    competencia=campos.get('competencia') or '', prefixo=prefix.codigo_prefixo,
+                    valor=calculo.get('valor_inicial'), valor_calculado=calculo.get('valor_calculado'),
+                    decisao=d.get('decisao'), motivo=d.get('motivo') or '', observacao=d.get('observacao') or '',
+                    checker=d.get('usuario_nome') or '', maker=maker.nome if maker else '', data_decisao=d.get('data'),
+                    campos=d.get('campos') or [], itens=d.get('itens') or []))
+        return sorted(rows, key=lambda r: r['data_decisao'] or '', reverse=True)
+
+    def decidir(self, document_id, contexto, decisao, observacao, motivo="", *, commit=True):
         try:
             document, extraction, _ = self.obter(document_id, contexto)
             if not extraction or extraction.situacao_validacao != 'processamento_concluido':
@@ -210,7 +245,10 @@ class JornadaDemoService:
                     raise ContextoOperacionalError('Documento possui erro bloqueante')
                 user = self.session.get(Usuario, contexto.id_usuario)
                 limit = self.session.get(Alcada, user.id_alcada) if user.id_alcada else None
-                if limit is None or limit.limite_financeiro < Decimal(calculation['calculo']['valor_calculado']):
+                hoje = date.today()
+                if (limit is None or not limit.data_inicio_vigencia <= hoje
+                        or limit.data_fim_vigencia is not None and limit.data_fim_vigencia < hoje
+                        or limit.limite_financeiro < Decimal(calculation['calculo']['valor_calculado'])):
                     raise InsufficientApprovalLimitError('Alçada financeira inferior ao valor da fatura')
             if decisao == 'rejeitado' and (not motivo.strip() or motivo == 'Outro' and not observacao.strip()):
                 raise ContextoOperacionalError('Informe o motivo da devolução e observação para Outro')
@@ -218,7 +256,10 @@ class JornadaDemoService:
             extraction.situacao_validacao = 'confirmada_checker' if decisao == 'aprovado' else 'rejeitada_checker'
             if document.conta:
                 document.conta.situacao = extraction.situacao_validacao
-            self.session.commit()
+            if commit:
+                self.session.commit()
+            else:
+                self.session.flush()
             return self.resposta(document, extraction)
         except Exception:
             self.session.rollback()

@@ -54,3 +54,6 @@ public_router.include_router(auth_router)
 
 from app.api.routes.relatorios import router as relatorios_router
 router.include_router(relatorios_router)
+
+from app.api.routes.notificacoes import router as notificacoes_router
+router.include_router(notificacoes_router)

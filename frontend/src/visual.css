@@ -14,17 +14,6 @@
   position: relative;
   overflow: hidden;
 }
-.sidebar::after {
-  content: "";
-  position: absolute;
-  width: 280px;
-  height: 420px;
-  left: -46px;
-  bottom: -45px;
-  background: url('/assets/bb-symbol.png') center / 255px repeat-y;
-  opacity: .065;
-  pointer-events: none;
-}
 .sidebar .brand {
   position: relative;
   z-index: 1;
@@ -242,6 +231,55 @@ main { width: 100%; max-width: 1360px; padding: 26px 38px 32px; }
   .access-message { padding-top: 50px; }
   .access-card { padding: 40px; }
 }
+/* Login desktop (≥1280px): texto 4–29%, funcionária ~29–59% (centro ~44%), card 62–91%. */
+@media (min-width: 1280px) {
+  .access {
+    overflow: hidden;
+    align-items: start;
+    gap: 0;
+    padding: 32px 9% 32px 4%;
+    /* card = 29% da tela; área de conteúdo = 87% da tela → 29 / 87 */
+    grid-template-columns: minmax(0, 1fr) 33.333%;
+  }
+  /* Foto deslocada para a direita; a borda esquerda se dissolve sob o degradê do texto. */
+  /* Caixa com a proporção da foto (min. 86% da largura); a funcionária está a ~29,6%
+     da largura da foto, então left 44% + translateX(-29,6%) a centraliza em ~44% da tela. */
+  .login-hero {
+    right: auto;
+    left: 44%;
+    width: auto;
+    min-width: 86%;
+    aspect-ratio: 1672 / 941;
+    transform: translateX(-29.6%);
+    object-position: 0% 44%;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10%);
+    mask-image: linear-gradient(90deg, transparent 0, #000 10%);
+  }
+  .access-message {
+    position: absolute;
+    top: 18%;
+    bottom: 17%;
+    left: 7%;
+    width: 22%;
+    max-width: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .access-intro .access-message h1 { font-size: clamp(44px, 4vw, 72px); line-height: 1.05; }
+  .access-intro .access-message p { max-width: none; font-size: clamp(18px, 1.05vw, 20px); }
+  /* Card centralizado verticalmente abaixo do header. */
+  .access-form { align-self: center; }
+}
+/* Telas baixas: espaçamentos internos do card reduzidos para o botão "Entrar" caber. */
+@media (min-width: 1280px) and (max-height: 820px) {
+  .access-card { padding: 22px 34px; }
+  .access-card .demo-badge { margin-bottom: 10px; }
+  .access-card > p { margin-bottom: 16px; }
+  .access-card label { margin: 13px 0; }
+  .access-card .hint { margin: 16px 0 14px; }
+}
 @media (max-width: 1100px) {
   .sidebar { width: 184px; padding: 22px 12px; }
   .sidebar .brand strong { font-size: 16px; }
@@ -276,7 +314,6 @@ main { width: 100%; max-width: 1360px; padding: 26px 38px 32px; }
 }
 @media (max-width: 640px) {
   .sidebar { width: 100%; min-height: auto; padding: 12px 16px; }
-  .sidebar::after { content: none; }
   .sidebar .brand { min-height: 0; flex-direction: row; gap: 8px; padding: 0 0 10px; }
   .sidebar .brand img { width: 42px; height: 38px; }
   .sidebar .brand strong { font-size: 16px; }
@@ -319,3 +356,278 @@ main { width: 100%; max-width: 1360px; padding: 26px 38px 32px; }
 .summary-card .invoice-fields .barcode-field {grid-column:span 2}
 @media(max-width:1000px){.summary-card .invoice-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.summary-card .invoice-fields{grid-template-columns:1fr}.summary-card .invoice-fields .barcode-field{grid-column:auto}}
+/* Pagamento de faturas: título com "Nova fatura" à direita e conteúdo em largura total. */
+.payment-title { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+main:has(.payment-title) { max-width: none; }
+/* Pagamento de faturas: sem subtítulo, as etapas sobem para logo abaixo do título. */
+.journey-title { margin-bottom: 10px; }
+/* Barra de filtros (Faturas e Checker): 3 seletores, busca e "Filtrar" na mesma linha. */
+.card.filtros-barra {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr)) minmax(220px, 2fr) auto;
+  gap: 16px 22px;
+  align-items: end;
+  margin-bottom: 14px;
+  padding: 20px 24px 22px;
+}
+.filtros-barra .filtro-rotulo { color: #33445c; font-size: 14px; font-weight: 500; }
+.filtros-barra button.filtro-botao { min-height: 46px; padding: 0 14px; border-radius: 6px; font-size: 14px; }
+.filtro-valor { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.filtro-valor > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filtro-botao-icone { display: inline-flex; flex: none; color: #33445c; }
+/* Seta em "v" no lugar do triângulo. */
+.filtros-barra .filtro-seta {
+  width: 8px; height: 8px; margin-right: 2px;
+  border: solid #1c2b45; border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.filtros-busca { position: relative; display: block; }
+.filtros-busca svg { position: absolute; top: 50%; left: 14px; transform: translateY(-50%); color: #5e6c80; pointer-events: none; }
+.filtros-barra .filtros-busca input { min-height: 46px; margin: 0; padding: 0 14px 0 42px; border-radius: 6px; font-size: 14px; font-weight: 400; }
+.filtros-barra .filtros-botao {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 46px; padding: 0 30px; border-radius: 6px;
+  background: #1f4fc4; border-color: #1f4fc4; color: #fff; font-size: 15px; font-weight: 600;
+}
+.filtros-barra .filtros-botao:hover { background: #183fa0; border-color: #183fa0; }
+@media (max-width: 1200px) {
+  .card.filtros-barra { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .filtros-barra .filtro-busca { grid-column: 1 / 3; }
+}
+@media (max-width: 640px) {
+  .card.filtros-barra { grid-template-columns: 1fr; }
+  .filtros-barra .filtro-busca { grid-column: auto; }
+}
+
+/* Código da fatura (PE000126) e selo de vencimento (Faturas e Checker). */
+td.fatura-codigo { font-weight: 700; color: #1c2b45; }
+.vencimento {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 14px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.vencimento svg { flex: none; }
+.vencimento--urgente { background: #fde4e4; color: #c62828; }
+.vencimento--atencao { background: #fff1cc; color: #8a5a00; }
+.vencimento--ok { background: #e3f6e8; color: #1e7b34; }
+.vencimento--neutro { background: #eef1f5; color: #4a5a70; font-weight: 600; }
+.vencimento-vazio { color: #8a96a8; }
+
+/* Checker: coluna "Ação" e rodapé com total e exportação. */
+.checker-tabela th.checker-acao-titulo { text-align: center; }
+.checker-tabela td.checker-acao { text-align: center; }
+.checker-rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 6px; }
+.checker-contagem { display: inline-flex; align-items: center; gap: 8px; color: #4a5a70; font-size: 13px; }
+.checker-rodape button.checker-exportar { position: static; gap: 8px; font-size: 14px; }
+
+/* Popup "Fatura enviada para validação" (substitui a tela de confirmação). */
+dialog.envio-popup { width: min(340px, calc(100% - 32px)); padding: 28px 28px 22px; text-align: center; border: 0; box-shadow: 0 12px 32px rgba(16, 40, 80, .16); }
+.envio-popup svg { display: block; margin: 0 auto 12px; color: #2e8b57; }
+dialog.envio-popup h2 { margin: 0 0 20px; color: var(--bb-ink); font-size: 16px; font-weight: 500; letter-spacing: 0; line-height: 1.4; }
+.envio-popup .primary { min-width: 110px; padding: 8px 20px; font-size: 14px; font-weight: 500; border-radius: 6px; }
+@media (min-width: 1101px) { main:has(.payment-title) { padding-left: 28px; padding-right: 28px; } }
+main:has(.payment-title) .stepper { max-width: none; margin-left: 0; margin-right: 0; }
+main:has(.payment-title) .upload-card { max-width: none; margin-left: 0; margin-right: 0; }
+/* Passo 2 — Resumo da fatura (cards com ícone, mapa da região e rodapé). */
+.resumo-card .resumo-heading, .validacao-card .resumo-heading { max-width: none; margin: 0 0 20px; align-items: center; }
+.resumo-heading h2 { color: #003da5; font-weight: 700; font-size: 17px; margin: 0 0 3px; }
+.resumo-heading p { color: #6a7a8f; font-size: 12px; margin: 0; }
+.resumo-corpo { display: grid; grid-template-columns: minmax(0, 65fr) minmax(0, 35fr); gap: 28px; align-items: stretch; }
+.resumo-esquerda { min-width: 0; }
+.resumo-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.resumo-campo { display: flex; align-items: center; gap: 12px; min-width: 0; background: #fff; border: 1px solid #dfe5ee; border-radius: 8px; padding: 10px 12px; }
+.resumo-campo-largo { grid-column: 1 / -1; }
+.resumo-campo-icone { width: 40px; height: 40px; flex-shrink: 0; display: grid; place-items: center; border-radius: 8px; background: #E8F0FE; color: #003da5; }
+.resumo-campo-texto { flex: 1; min-width: 0; }
+.resumo-campo-texto span { display: block; font-size: 12px; color: #6a7a8f; }
+.resumo-campo-texto strong { display: block; margin-top: 2px; color: #183967; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.resumo-campo-largo .resumo-campo-texto strong { white-space: nowrap; overflow-x: auto; overflow-wrap: normal; }
+button.resumo-campo-editar { width: 28px; height: 28px; padding: 0; flex-shrink: 0; display: grid; place-items: center; border-radius: 6px; border: 1px solid #e1e5eb; background: #f1f3f6; color: #8a96a8; }
+button.resumo-campo-editar:hover { background: #e6eaf0; color: #5e6c80; }
+.mapa-regiao { margin: 0; text-align: center; }
+.mapa-regiao svg { width: 100%; max-width: 260px; height: auto; display: block; margin: 0 auto; }
+.mapa-regiao figcaption { margin-top: 8px; color: #A67C00; font-weight: 700; font-size: 13px; line-height: 1.4; }
+.mapa-regiao figcaption strong, .mapa-regiao figcaption span { display: block; }
+.resumo-extras { margin-top: 20px; }
+.resumo-card .actions button { display: inline-flex; align-items: center; gap: 6px; }
+button.resumo-btn-secundario { background: #fff; border-color: #003da5; color: #003da5; }
+@media (max-width: 1100px) { .resumo-corpo { grid-template-columns: 1fr; } .resumo-corpo > .doc-viewer { height: 500px; } }
+@media (max-width: 560px) { .resumo-campos { grid-template-columns: 1fr; } }
+/* Stepper: trecho já percorrido da linha em azul (--stepper-progress vem do PaymentStepper). */
+.stepper::before { background: linear-gradient(to right, #003da5 calc(var(--stepper-progress, 0) * 100%), #dce2eb 0); }
+/* Visualizador do documento (coluna direita do passo 2). */
+.doc-viewer { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 360px; contain: size; background: #F3F5F9; border: 1px solid #dfe5ee; border-radius: 8px; padding: 10px; }
+.doc-viewer-zoombar { align-self: center; display: inline-flex; align-items: stretch; flex-shrink: 0; border: 1px solid #d6dde7; border-radius: 999px; overflow: hidden; background: #fff; }
+.doc-viewer-zoombar button { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0; background: #fff; color: #304b70; }
+.doc-viewer-zoombar button:hover:not(:disabled) { background: #eef2f8; }
+.doc-viewer-zoombar span { width: 56px; display: grid; place-items: center; border-left: 1px solid #d6dde7; border-right: 1px solid #d6dde7; font-size: 12px; font-weight: 600; color: #304b70; font-variant-numeric: tabular-nums; }
+.doc-viewer-scroll { flex: 1 1 0; min-height: 0; overflow: auto; background: #E9ECF1; border-radius: 6px; }
+.doc-viewer-scroll.is-dragging, .doc-viewer-scroll.is-dragging * { user-select: none; cursor: grabbing !important; }
+.doc-viewer-stack { position: relative; display: flex; flex-direction: column; align-items: center; width: max-content; min-width: 100%; box-sizing: border-box; }
+.doc-viewer-sheet { position: relative; flex-shrink: 0; overflow: hidden; background: #fff; box-shadow: 0 1px 3px rgba(16, 40, 80, 0.12), 0 4px 14px rgba(16, 40, 80, 0.10); }
+.doc-viewer-sheet img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.doc-viewer-sheet object { position: absolute; display: block; border: 0; }
+.doc-viewer-grab { position: absolute; inset: 0; user-select: none; }
+.doc-viewer-grab.is-pannable { cursor: grab; }
+.doc-viewer-empty { margin: auto; padding: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; color: #6a7a8f; font-size: 12px; }
+.doc-viewer-footer { display: flex; flex-direction: column; align-items: center; gap: 8px; flex-shrink: 0; min-width: 0; }
+.doc-viewer-name { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; font-size: 12px; color: #6a7a8f; }
+.doc-viewer-name svg { flex-shrink: 0; }
+.doc-viewer-name > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.button.doc-viewer-open { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 7px 14px; }
+/* Navegação entre etapas: Voltar, números clicáveis do stepper e aviso de fatura processada. */
+button.journey-back { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; background: #fff; border-color: #d4dce5; color: #183967; }
+.stepper li.clickable { cursor: pointer; }
+.stepper li.clickable > span { transition: box-shadow 0.15s ease, filter 0.15s ease; }
+.stepper li.clickable:hover > span, .stepper li.clickable:focus-visible > span { box-shadow: 0 0 0 4px #cfe0fb; filter: brightness(0.92); }
+.stepper li.clickable:focus-visible { outline: none; }
+.journey-locked { margin: 0 0 14px; padding: 8px 12px; border-radius: 6px; background: #eef3fb; color: #304b70; font-size: 12px; }
+.upload-preview > .doc-viewer { height: 420px; margin-top: 12px; }
+/* Etapa 3 — Validação e cálculo: resumo | documento | mapa. */
+.validation-card.validacao-card { max-width: none; margin: 0 0 20px; }
+.validacao-corpo { display: grid; grid-template-columns: minmax(0, 30fr) minmax(0, 40fr) minmax(0, 30fr); gap: 32px; align-items: start; }
+.validacao-corpo > .doc-viewer { height: 480px; }
+.validacao-corpo > .mapa-regiao { align-self: center; }
+.resumo-lista h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: #003da5; font-size: 15px; font-weight: 700; }
+.resumo-lista dl { margin: 0; }
+.resumo-lista dl > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid #e6eaf0; }
+.resumo-lista dl > div:last-child { border-bottom: 0; }
+.resumo-lista dt { display: flex; align-items: center; gap: 10px; color: #6a7a8f; font-size: 13px; white-space: nowrap; }
+.resumo-lista-icone { display: inline-grid; color: #003da5; }
+.resumo-lista dd { margin: 0; min-width: 0; color: #183967; font-weight: 700; font-size: 13px; text-align: right; overflow-wrap: anywhere; }
+.validacao-info .documentary-alert { padding: 10px 14px; margin: 20px 0 0; align-items: center; }
+.validacao-info .documentary-alert > svg { margin-top: 0; }
+.validacao-info-linha { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 4px 0 0 !important; font-size: 13px; }
+@media (max-width: 1200px) {
+  .validacao-corpo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  .validacao-corpo > .mapa-regiao { grid-column: 1 / -1; }
+}
+@media (max-width: 800px) {
+  .validacao-corpo { grid-template-columns: 1fr; }
+}
+/* Pagamento em 2 etapas: stepper com N colunas (--stepper-count vem do PaymentStepper). */
+.stepper { grid-template-columns: repeat(var(--stepper-count, 4), minmax(0, 1fr)); }
+.stepper::before { left: calc(50% / var(--stepper-count, 4)); right: calc(50% / var(--stepper-count, 4)); }
+/* Etapa 2: card em edição (campo + salvar/cancelar no próprio card). */
+.resumo-campo.is-editing { border-color: #003da5; box-shadow: 0 0 0 3px #dbe6fb; }
+.resumo-campo-form { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; margin: 0; }
+.resumo-campo-form .resumo-campo-texto { margin: 0; }
+.resumo-campo-form input { width: 100%; margin-top: 3px; padding: 5px 8px; font-size: 14px; font-weight: 700; color: #183967; border: 1px solid #c9d4e3; border-radius: 6px; }
+.resumo-campo-form button { width: 28px; height: 28px; padding: 0; flex-shrink: 0; display: grid; place-items: center; border-radius: 6px; align-self: flex-end; }
+button.resumo-campo-salvar { background: #003da5; border-color: #003da5; color: #fff; }
+button.resumo-campo-cancelar { background: #fff; border-color: #e1e5eb; color: #5e6c80; }
+.resumo-pendencias { margin-top: 14px; }
+.resumo-pendencias summary { cursor: pointer; font-size: 13px; color: #304b70; }
+/* Etapa 2: rodapé com selo da conferência e ações. */
+.resumo-rodape { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-top: 1px solid #edf0f5; padding-top: 14px; margin-top: 18px; }
+.resumo-selo { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid; }
+.resumo-selo.ok { background: #eaf7f0; border-color: #bfe3cf; color: #177652; }
+.resumo-selo.alerta { background: #fff7e0; border-color: #f2d98a; color: #8a6100; }
+.resumo-acoes { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+.resumo-acoes button { padding-left: 22px; padding-right: 22px; }
+@media (max-width: 560px) { .resumo-acoes { width: 100%; } .resumo-acoes button { flex: 1; } }
+/* Checker: busca + tabela de pendências. */
+.checker-painel { padding: 22px 26px 16px; }
+.checker-busca-label { display: block; margin: 0 0 8px; color: #102e53; font-size: 14px; font-weight: 700; }
+.checker-busca { display: flex; gap: 12px; align-items: stretch; margin-bottom: 18px; }
+.checker-busca input { flex: 1; margin: 0; padding: 12px 14px; }
+.checker-busca button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; color: #003da5; font-size: 13px; }
+.checker-tabela { min-width: 980px; }
+.checker-tabela th { background: #eef2f8; color: #1f3f7a; font-size: 12px; font-weight: 700; padding: 16px 14px; border-bottom: 0; white-space: nowrap; }
+.checker-tabela td { padding: 14px; font-size: 14px; color: #183967; vertical-align: middle; overflow-wrap: normal; }
+.checker-tabela > tbody > tr:not(.checker-detalhe) > td { white-space: nowrap; }
+.checker-tabela > tbody > tr:not(.checker-detalhe):hover > td { background: #fafbfd; }
+.checker-tabela > tbody > tr.is-open > td { background: #f5f8fd; border-bottom-color: transparent; }
+.checker-status-icone { width: 30px; height: 30px; display: inline-grid; place-items: center; border-radius: 50%; }
+.checker-status-icone.pending { background: #fdefb2; color: #a37800; }
+.checker-status-icone.approved { background: #ddf5e6; color: #176139; }
+.checker-status-icone.rejected { background: #fde2e2; color: #9c2424; }
+.checker-tipo { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.checker-tipo.agua svg { color: #2b6fd6; }
+.checker-tipo.energia svg { color: #f2b200; fill: currentColor; }
+.checker-valor, .checker-data { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.checker-conf { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.checker-conf.ok { background: #e3f5ea; color: #1e7a46; }
+.checker-conf.erro { background: #fde4e4; color: #b3261e; }
+.checker-conf.erro svg { fill: currentColor; stroke: #fde4e4; }
+.checker-conf.neutra { background: #eef1f5; color: #5e6c80; }
+.checker-acao { text-align: right; }
+.checker-acao button { padding: 8px 18px; font-size: 13px; white-space: nowrap; }
+.checker-vazio { text-align: center; color: #6a7a8f; padding: 28px 14px; }
+.checker-rodape { margin: 14px 0 0; color: #6a7a8f; font-size: 11px; }
+.checker-rodape span { margin: 0 10px; }
+.checker-painel .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* Checker: análise aberta abaixo da linha (documento | dados e decisão). */
+.checker-tabela > tbody > tr.checker-detalhe > td { padding: 18px 14px 22px; background: #f5f8fd; }
+.checker-analise { display: grid; grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); gap: 24px; align-items: start; }
+.checker-analise > .doc-viewer { height: 520px; background: #fff; }
+.checker-analise-dados { min-width: 0; }
+.checker-analise-dados h3 { margin: 0 0 8px; color: #003da5; font-size: 15px; }
+.checker-dados { background: #fff; border: 1px solid #e1e7ef; border-radius: 8px; }
+.checker-dados th { background: #f4f6fa; color: #4b5d75; padding: 9px 12px; }
+.checker-dados td { padding: 9px 12px; font-size: 13px; }
+.checker-dados tr.corrigido td { background: #fff8e1; }
+.checker-dados small { color: #8a6100; font-weight: 600; }
+.checker-decisao { margin-top: 12px; padding-top: 12px; border-top: 1px solid #e1e7ef; }
+.checker-decisao-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.checker-decisao .actions { justify-content: flex-end; }
+.checker-aviso { margin: 12px 0 0; padding: 10px 12px; border-radius: 6px; background: #fff7e0; border: 1px solid #f2d98a; color: #8a6100; font-size: 13px; }
+@media (max-width: 1100px) { .checker-analise { grid-template-columns: 1fr; } .checker-analise > .doc-viewer { height: 440px; } }
+@media (max-width: 560px) { .checker-painel { padding: 16px; } .checker-busca { flex-direction: column; } .checker-decisao-campos { grid-template-columns: 1fr; } }
+/* Menu lateral: contador de pendências do Checker. */
+.nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 999px; background: #ffe600; color: #003da5; font-size: 11px; font-weight: 800; line-height: 1; }
+/* Aprovações: título das seções e "Ver mais". */
+.checker-secao-titulo { margin: 32px 0 14px; color: var(--bb-ink, #003da5); font-size: 22px; font-weight: 700; }
+.checker-mais { position: relative; display: flex; justify-content: center; align-items: center; min-height: 40px; margin-top: 10px; }
+button.checker-ver-mais { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 0; background: none; color: #003da5; font-size: 13px; font-weight: 700; }
+button.checker-ver-mais:hover { background: #eef3fb; }
+button.checker-exportar { position: absolute; right: 0; display: inline-flex; align-items: center; gap: 6px; padding: 8px 4px; border: 0; background: none; color: #003da5; font-size: 12px; font-weight: 700; }
+button.checker-exportar:hover:not(:disabled) { background: none; text-decoration: underline; }
+button.checker-btn-ver { display: inline-flex; align-items: center; gap: 7px; padding: 8px 20px; font-size: 13px; color: #003da5; border-color: #c9d4e3; background: #fff; white-space: nowrap; }
+/* Histórico: filtros com menu próprio. */
+.historico-filtros { display: grid; grid-template-columns: minmax(150px, 170px) minmax(170px, 190px) minmax(180px, 200px) minmax(0, 1fr); gap: 18px; margin-bottom: 22px; align-items: end; }
+.filtro { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
+.filtro-rotulo { color: #5e6c80; font-size: 12px; font-weight: 600; }
+button.filtro-botao { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 11px 14px; text-align: left; color: #102e53; font-size: 13px; font-weight: 700; border-color: #ced7e2; background: #fff; }
+button.filtro-botao:hover { background: #fafbfd; }
+button.filtro-botao.is-open { border-color: #003da5; box-shadow: 0 0 0 1px #003da5; }
+.filtro-seta { width: 0; height: 0; flex-shrink: 0; border-left: 4.5px solid transparent; border-right: 4.5px solid transparent; border-top: 6px solid #003da5; }
+.filtro-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; min-width: 100%; margin: 0; padding: 6px; list-style: none; background: #fff; border: 1px solid #e1e7ef; border-radius: 8px; box-shadow: 0 10px 28px rgba(16, 40, 80, 0.14); }
+.filtro-menu li { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border: 1px solid transparent; border-radius: 6px; color: #102e53; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.filtro-menu li:hover, .filtro-menu li:focus-visible { background: #f2f5fa; outline: none; }
+.filtro-menu li.is-selected { background: #e8effb; border-color: #c9d8f1; color: #003da5; }
+.filtro-check { margin-left: auto; color: #003da5; }
+.filtro-icone { width: 16px; height: 16px; flex-shrink: 0; display: inline-grid; place-items: center; border-radius: 50%; color: #fff; }
+.filtro-icone.ok { background: #1e7a46; }
+.filtro-icone.erro { background: #d93025; }
+.filtro-busca input { margin: 0; padding: 11px 14px; font-size: 13px; }
+/* Histórico: detalhe da decisão. */
+.historico-decisao { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; }
+.historico-decisao > div { padding: 10px 12px; background: #fff; border: 1px solid #e1e7ef; border-radius: 8px; min-width: 0; }
+.historico-decisao-largo { grid-column: 1 / -1; }
+.historico-decisao dt { color: #6a7a8f; font-size: 11px; }
+.historico-decisao dd { margin: 3px 0 0; color: #183967; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .historico-filtros { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) {
+  .historico-filtros { grid-template-columns: 1fr; }
+  .checker-mais { flex-direction: column; gap: 4px; }
+  button.checker-exportar { position: static; }
+}
+/* Boas-vindas: primeira tela depois do login (/inicio). O card ocupa toda a área de
+   conteúdo (largura toda e até o fim da janela), com o texto centralizado. */
+.workspace:has(.boas-vindas) { display: flex; flex-direction: column; }
+main:has(.boas-vindas) { flex: 1; display: flex; flex-direction: column; max-width: none; }
+.boas-vindas {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  width: 100%; max-width: none; margin: 0; padding: 48px 40px; text-align: center; box-sizing: border-box;
+}
+.boas-vindas-simbolo { width: 84px; height: auto; margin: 0 0 22px; }
+.boas-vindas h1 { margin: 0 0 12px; color: var(--bb-ink, #003da5); font-size: 32px; }
+.boas-vindas p { max-width: 460px; margin: 0 auto 32px; color: #5b6577; font-size: 16px; line-height: 1.55; }
+.boas-vindas-acoes { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.boas-vindas-acoes .button { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 560px) {
+  .boas-vindas { padding: 32px 20px; }
+  .boas-vindas h1 { font-size: 26px; }
+  .boas-vindas-acoes .button { flex: 1 1 100%; justify-content: center; }
+}

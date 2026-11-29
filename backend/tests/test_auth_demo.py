@@ -127,9 +127,29 @@ class DemoAuthTests(ApiTestCase):
 
     def test_maker_checker_e_alcada(self):
         self.login();self.assertEqual(self.decision().status_code,409)
+        self.login('DEMO-maker-multi');self.assertEqual(self.decision().status_code,403)
         self.login('DEMO-limite-baixo');r=self.decision();self.assertEqual(r.status_code,403,r.text);self.assertIn('Alçada',r.text)
         self.login('DEMO-checker');r=self.decision();self.assertEqual(r.status_code,201,r.text)
         self.assertEqual(r.json()['id_usuario'],self.manifest['usuarios']['checker']['id_usuario'])
+
+    def test_rotas_novas_exigem_sessao_e_checker_respeita_prefixo(self):
+        for path in ('faturas', 'relatorios/financeiros', 'relatorios/consumo/filtros',
+                     'notificacoes', 'documentos/jornada/checker/historico'):
+            self.assertEqual(self.client.get(f'/api/v1/{path}').status_code, 401)
+        self.login()
+        self.assertEqual(self.client.get('/api/v1/documentos/jornada/checker').status_code, 403)
+        self.assertEqual(self.client.get('/api/v1/documentos/jornada/checker/historico').status_code, 403)
+        self.assertEqual(self.client.post('/api/v1/documentos/1/decisao-checker',
+                                         json={'decisao': 'rejeitado', 'motivo': 'Teste'}).status_code, 403)
+        self.assertEqual(self.client.patch('/api/v1/notificacoes/1-0/lida').status_code, 404)
+        self.assertEqual(self.client.post('/api/v1/notificacoes/marcar-lidas').status_code, 204)
+        options = self.client.get('/api/v1/relatorios/financeiros/filtros').json()
+        self.assertEqual([a['id'] for a in options['agencias']], ['REC-DEMO'])
+        self.assertEqual(self.client.get('/api/v1/relatorios/consumo', params={'id_prefixo': 999}).status_code, 403)
+        self.login('DEMO-checker')
+        self.assertEqual(self.client.get('/api/v1/documentos/jornada/checker/historico').status_code, 200)
+        self.assertEqual(self.client.post('/api/v1/documentos/upload',
+                                          files={'file': ('c.png', image_bytes(), 'image/png')}).status_code, 403)
 
     def test_processamento_recebe_identidade_da_sessao_e_isola_documentos(self):
         self.login();temp=TemporaryDirectory();self.addCleanup(temp.cleanup)
@@ -275,8 +295,11 @@ class DemoAuthTests(ApiTestCase):
                         response = self.client.post(f'/api/v1/documentos/{document_id}/calcular-demo')
                         self.assertEqual(response.status_code, 200, response.text)
                         self.assertEqual(response.json()['valor_inicial'], '92.66')
-                        self.assertTrue(any(j['documento']['id_documento'] == document_id for j in
-                            self.client.get('/api/v1/documentos/jornada/checker').json()))
+                        self.assertEqual(self.client.get('/api/v1/documentos/jornada/checker').status_code, 403)
+                        self.assertEqual(self.login('DEMO-checker').status_code, 200)
+                        fila = self.client.get('/api/v1/documentos/jornada/checker')
+                        self.assertEqual(fila.status_code, 200, fila.text)
+                        self.assertTrue(any(j['documento']['id_documento'] == document_id for j in fila.json()))
                     self.login('DEMO-maker-paulista')
                     response = self.client.post(f'/api/v1/documentos/{document_id}/confirmar-jornada', json={})
                     self.assertEqual(response.status_code, 404, response.text)
