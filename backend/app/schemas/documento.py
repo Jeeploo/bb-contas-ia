@@ -31,3 +31,7 @@ class DocumentoRead(DocumentoBase):
     model_config = ConfigDict(from_attributes=True)
 
     id_documento: int
+
+
+class DocumentoJornadaRead(DocumentoRead):
+    id_prefixo_contexto: int | None = None

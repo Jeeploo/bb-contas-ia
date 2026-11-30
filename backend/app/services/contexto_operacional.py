@@ -1,7 +1,14 @@
 """Vínculos cadastrais e autorização, sem autenticação/SSO."""
 from sqlalchemy import select
-from app.models import Usuario, Prefixo, Concessionaria, UsuarioPrefixo, UnidadeConsumidora
+from app.models import Concessionaria, ContaConsumo, Documento, Prefixo, UnidadeConsumidora, Usuario, UsuarioPrefixo
 from app.services.exceptions import EntityNotFoundError, ContextoOperacionalError
+
+
+def escopo_documentos(ids, user_id):
+    return Documento.conta.has(ContaConsumo.id_prefixo.in_(ids)) | (
+        Documento.id_conta.is_(None) & (
+            Documento.id_prefixo_contexto.in_(ids) |
+            (Documento.id_prefixo_contexto.is_(None) & (Documento.id_usuario_contexto == user_id))))
 
 
 class ContextoOperacionalService:
@@ -35,6 +42,21 @@ class ContextoOperacionalService:
             if prefix.id_prefixo == prefix_id:
                 return prefix
         raise ContextoOperacionalError("Prefixo não autorizado para o usuário")
+
+    def prefixos(self, contexto):
+        if contexto.id_prefixo is not None:
+            return [self.resolver(contexto.id_usuario, contexto.id_prefixo)]
+        return self.ativos(contexto.id_usuario)
+
+    def para_documento(self, contexto, documento):
+        prefix_id = documento.conta.id_prefixo if documento.conta else documento.id_prefixo_contexto
+        if prefix_id is None:
+            if documento.id_usuario_contexto != contexto.id_usuario:
+                raise ContextoOperacionalError("Somente o responsável pode acessar a fatura sem prefixo")
+            return None
+        if contexto.id_prefixo is not None and prefix_id != contexto.id_prefixo:
+            raise ContextoOperacionalError("Prefixo informado diferente do prefixo da fatura")
+        return self.resolver(contexto.id_usuario, prefix_id)
 
     def definir(self, user_id, entries, commit=True):
         try:

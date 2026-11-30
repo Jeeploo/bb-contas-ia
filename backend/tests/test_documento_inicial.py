@@ -26,7 +26,8 @@ class DocumentoInicialTests(ApiTestCase):
 
     processar = foundation.AIEndpointTests.processar
     def upload(self, **params):
-        response = self.client.post('/api/v1/documentos/upload', params=dict(id_usuario=1, **params),
+        params = {key: value for key, value in {'id_usuario': 1, 'id_prefixo': 1, **params}.items() if value is not None}
+        response = self.client.post('/api/v1/documentos/upload', params=params,
             files={'file': ('fatura.png', image_bytes(), 'image/png')})
         self.assertEqual(response.status_code, 201, response.text)
         self.assertIsNone(response.json()['id_conta'])
@@ -78,15 +79,15 @@ class DocumentoInicialTests(ApiTestCase):
                     field = next(f for f in result['campos_encontrados'] if f['campo_identificado']=='concessionaria')
                     self.assertEqual(field['valor_extraido'], changes['concessionaria'])
 
-    def test_um_prefixo_automatico_varios_exigem_selecao(self):
+    def test_upload_sem_prefixo_mesmo_com_varios_vinculos(self):
         from tests.test_api import ENTITIES
-        self.upload()  # Único vínculo: seleção automática pelo backend.
         self.client.post('/api/v1/prefixos', json={**ENTITIES[1][2], 'codigo_prefixo':'OUTRO'})
         self.client.put('/api/v1/usuarios/1/prefixos', json={'vinculos':[
             dict(id_prefixo=1,ativo=True,principal=True),dict(id_prefixo=2,ativo=True,principal=False)]})
         files={'file':('fatura.png',image_bytes(),'image/png')}
         response=self.client.post('/api/v1/documentos/upload',params=dict(id_usuario=1),files=files)
-        self.assertEqual(response.status_code,403)
+        self.assertEqual(response.status_code,201,response.text)
+        self.assertIsNone(response.json()['id_prefixo_contexto'])
         self.upload(id_prefixo=1)
         response=self.client.post('/api/v1/documentos/upload',params=dict(id_usuario=1,id_prefixo=99),files=files)
         self.assertEqual(response.status_code,403)
@@ -159,3 +160,42 @@ class DocumentoInicialTests(ApiTestCase):
         response = self.client.post(f"/api/v1/extracoes_inteligentes/{ext['id_extracao']}/enviar-validacao")
         self.assertEqual(response.status_code, 403)
         self.assertIn('Confirme os dados', response.json()['detail'])
+
+    def test_prefixo_ausente_ou_ambiguo_exige_confirmacao_contextual(self):
+        from tests.test_api import ENTITIES
+        from sqlalchemy.orm import Session
+        from app.models import ConcessionariaAlias
+
+        self.client.post('/api/v1/prefixos', json={**ENTITIES[1][2], 'codigo_prefixo': 'OUTRO'})
+        self.client.put('/api/v1/usuarios/1/prefixos', json={'vinculos': [
+            dict(id_prefixo=1, ativo=True, principal=True), dict(id_prefixo=2, ativo=True)]})
+        cadastro = self.client.post('/api/v1/concessionarias', json={
+            **ENTITIES[2][2], 'cnpj': '10000000000000', 'razao_social': 'Outra', 'nome_fantasia': 'Outra'})
+        self.assertEqual(cadastro.status_code, 201, cadastro.text)
+        outra = cadastro.json()['id_concessionaria']
+        self.client.post('/api/v1/unidades_consumidoras', json=dict(
+            id_prefixo=2, id_concessionaria=outra, unidade_consumidora='001'))
+        with Session(self.engine) as session:
+            session.add(ConcessionariaAlias(id_concessionaria=outra, alias='Teste', alias_normalizado='TESTE'))
+            session.commit()
+
+        for nome, motivo in [('Sem cadastro', 'Prefixo não identificado'), ('Teste', 'Concessionária ambígua')]:
+            with self.subTest(nome=nome):
+                id_ = self.upload(id_prefixo=None)
+                base = f'/api/v1/documentos/{id_}'
+                leitura = dict(tipo_documento='ENERGIA', uf='PE', municipio='Recife', concessionaria=nome,
+                               unidade_consumidora='001', competencia='2026-09',
+                               data_vencimento='2026-10-20', valor_total='736.53')
+                params = {'id_usuario': 1}
+                response = self.client.post(base + '/interpretacao', params=params, json={'leitura': leitura})
+                self.assertEqual(response.status_code, 201, response.text)
+                self.assertIn(motivo, response.json()['motivo_validacao_documental'])
+                self.assertNotIn('id_prefixo_sugerido', response.json()['evidencias_validacao_documental'])
+                self.assertEqual(self.client.post(base + '/confirmar-jornada', params=params, json={}).status_code, 403)
+                response = self.client.post(base + '/confirmar-jornada', params=params,
+                                            json={'id_prefixo': 2, 'enviar': False})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()['documento']['id_prefixo_contexto'], 2)
+                fields = response.json()['processamento']['campos_encontrados']
+                self.assertEqual(next(f for f in fields if f['campo_identificado'] == 'concessionaria')['valor_extraido'], nome)
+                self.assertEqual(self.client.get(base + '/arquivo', params=params).content, image_bytes())

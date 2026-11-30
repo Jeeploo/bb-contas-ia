@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from sqlalchemy import select
 from app.models import Documento, ExtracaoInteligente, Usuario, Alcada, Calculo, Prefixo
-from app.services.contexto_operacional import ContextoOperacionalService
+from app.services.contexto_operacional import ContextoOperacionalService, escopo_documentos
 from app.services.validacao_documental import ValidacaoDocumentalService, politica_revisao, TIPOS, normalizar
 from app.services.calculo_contextual import CalculoContextualService
 from app.schemas.leitura_inteligente import ProcessamentoInteligenteRead
@@ -33,17 +33,39 @@ def registrar(extraction, name, **data):
         dict(evento=name, data=datetime.now(timezone.utc).isoformat(), **data)]
 
 
+EVENTOS_MAKER = {
+    'ENVIADO_MAKER', 'ENVIADO_PARA_VALIDACAO', 'REENVIADO', 'CORRIGIDO_MAKER',
+    'CALCULO_DEMO', 'CONCESSIONARIA_ASSOCIADA', 'PREFIXO_CONFIRMADO',
+}
+
+
+def participantes_maker(documentos):
+    ids = set()
+    for document in documentos:
+        ids.add(document.id_usuario_contexto)
+        for extraction in document.extracoes:
+            ids.add(extraction.id_usuario_contexto)
+            for entry in extraction.historico_validacao_documental or []:
+                if entry.get('evento') in EVENTOS_MAKER:
+                    ids.add(entry.get('id_usuario'))
+                ids.add((entry.get('evidencias') or {}).get('id_usuario'))
+    return {str(id_) for id_ in ids if id_ is not None}
+
+
+def impedido_de_decidir(documento, user_id):
+    documentos = documento.conta.documentos if documento.conta else [documento]
+    return str(user_id) in participantes_maker(documentos)
+
+
 class JornadaDemoService:
     def __init__(self, session):
         self.session = session
 
     def obter(self, document_id, contexto):
-        prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
         document = self.session.scalar(select(Documento).where(Documento.id_documento == document_id).with_for_update())
         if document is None:
             raise EntityNotFoundError('Documento', document_id)
-        if prefix.id_prefixo != (document.conta.id_prefixo if document.conta else document.id_prefixo_contexto):
-            raise ContextoOperacionalError('Prefixo não autorizado')
+        prefix = ContextoOperacionalService(self.session).para_documento(contexto, document)
         extraction = self.session.scalar(select(ExtracaoInteligente).where(
             ExtracaoInteligente.id_documento == document_id).order_by(ExtracaoInteligente.id_extracao.desc()).with_for_update())
         return document, extraction, prefix
@@ -67,7 +89,8 @@ class JornadaDemoService:
         return None
 
     def resposta(self, document, extraction):
-        prefix = self.session.get(Prefixo, document.id_prefixo_contexto or (document.conta.id_prefixo if document.conta else None))
+        prefix_id = document.conta.id_prefixo if document.conta else document.id_prefixo_contexto
+        prefix = self.session.get(Prefixo, prefix_id) if prefix_id is not None else None
         maker = self.session.get(Usuario, document.id_usuario_contexto) if document.id_usuario_contexto else None
         return dict(prefixo=prefix.codigo_prefixo if prefix else '', maker=maker.nome if maker else '', documento=document, processamento=ProcessamentoInteligenteRead(documento=document, extracao=extraction,
                 campos_encontrados=extraction.dados_extraidos, itens_encontrados=extraction.itens_extraidos,
@@ -76,10 +99,10 @@ class JornadaDemoService:
             calculo=self.calculo_persistido(document, extraction))
 
     def retomar(self, contexto):
-        prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
+        ids = [p.id_prefixo for p in ContextoOperacionalService(self.session).prefixos(contexto)]
         documents = self.session.scalars(select(Documento).where(
             Documento.id_usuario_contexto == contexto.id_usuario,
-            Documento.id_prefixo_contexto == prefix.id_prefixo).order_by(Documento.id_documento.desc())).all()
+            escopo_documentos(ids, contexto.id_usuario)).order_by(Documento.id_documento.desc())).all()
         documents = sorted(documents, key=lambda d: not any(e.situacao_validacao in ('rejeitada_checker', 'em_revisao') for e in self.session.scalars(select(ExtracaoInteligente).where(ExtracaoInteligente.id_documento == d.id_documento))))
         for document in documents:
             if document.origem == 'upload_encerrado':
@@ -103,6 +126,8 @@ class JornadaDemoService:
             document, extraction, prefix = self.obter(document_id, contexto)
             if extraction and extraction.situacao_validacao == 'rejeitada_checker':
                 raise ContextoOperacionalError('Corrija e reenvie a fatura antes de calcular')
+            if prefix is None:
+                raise ContextoOperacionalError('Confirme o prefixo da fatura antes de calcular')
             if extraction is None or not evento(extraction, 'ENVIADO_PARA_VALIDACAO'):
                 raise ContextoOperacionalError('Envie o documento para validação antes do cálculo')
             existing = evento(extraction, 'CALCULO_DEMO')
@@ -141,7 +166,7 @@ class JornadaDemoService:
             self.session.rollback()
             raise
 
-    def confirmar(self, document_id, contexto, valores, enviar, *, commit=True):
+    def confirmar(self, document_id, contexto, valores, enviar, *, prefix_id=None, commit=True):
         from app.schemas.dado_extraido import DadoExtraidoValidacao
         from app.schemas.item_extraido import ItemExtraidoValidacao
         from app.services.dado_extraido import DadoExtraidoService
@@ -149,7 +174,7 @@ class JornadaDemoService:
         from app.services.validacao_documental import encaminhar_revisao
         from app.services.conta_consumo import ContaConsumoService
         try:
-            document, extraction, _ = self.obter(document_id, contexto)
+            document, extraction, vinculado = self.obter(document_id, contexto)
             if document.id_usuario_contexto != contexto.id_usuario:
                 raise ContextoOperacionalError('Somente o Maker responsável pode corrigir')
             if extraction and extraction.situacao_validacao == 'rejeitada_checker':
@@ -157,6 +182,19 @@ class JornadaDemoService:
                 extraction.situacao_validacao = 'em_revisao'
             if extraction is None or evento(extraction, 'CALCULO_DEMO'):
                 raise ContextoOperacionalError('Documento sem leitura editável')
+            if prefix_id is not None:
+                prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, prefix_id)
+                if document.conta and document.conta.id_prefixo != prefix.id_prefixo:
+                    raise ContextoOperacionalError('Prefixo diferente do vínculo da conta')
+                if evento(extraction, 'ENVIADO_PARA_VALIDACAO') and extraction.id_prefixo_contexto != prefix.id_prefixo:
+                    raise ContextoOperacionalError('Prefixo da fatura já encaminhada para validação')
+                if document.id_prefixo_contexto != prefix.id_prefixo:
+                    document.id_prefixo_contexto = extraction.id_prefixo_contexto = prefix.id_prefixo
+                    registrar(extraction, 'PREFIXO_CONFIRMADO', id_usuario=contexto.id_usuario, id_prefixo=prefix.id_prefixo)
+            if extraction.id_prefixo_contexto is None and vinculado:
+                extraction.id_prefixo_contexto = vinculado.id_prefixo
+            if enviar and extraction.id_prefixo_contexto is None:
+                raise ContextoOperacionalError('Confirme um prefixo autorizado antes de enviar ao Checker')
             for field in extraction.dados_extraidos:
                 key = 'd' + str(field.id_dado_extraido)
                 data = DadoExtraidoValidacao(**({'valor_validado': valores[key]} if key in valores else
@@ -172,7 +210,10 @@ class JornadaDemoService:
                 encaminhar_revisao(self.session, extraction, contexto)
             else:
                 ValidacaoDocumentalService(self.session).revalidar(extraction, contexto)
-            ContaConsumoService(self.session).criar_da_leitura(extraction)
+                if prefix_id is not None and extraction.resultado_validacao_documental == 'DIVERGENCIA_PREFIXO':
+                    raise ContextoOperacionalError(extraction.motivo_validacao_documental)
+            if enviar:
+                ContaConsumoService(self.session).criar_da_leitura(extraction)
             if commit:
                 self.session.commit()
             else:
@@ -194,19 +235,22 @@ class JornadaDemoService:
         self.session.commit()
 
     def fila(self, contexto):
-        prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
+        prefixos = {p.id_prefixo: p for p in ContextoOperacionalService(self.session).prefixos(contexto)}
         extractions = self.session.scalars(select(ExtracaoInteligente).where(
-            ExtracaoInteligente.id_prefixo_contexto == prefix.id_prefixo,
+            ExtracaoInteligente.id_prefixo_contexto.in_(prefixos),
+            ExtracaoInteligente.documento.has(escopo_documentos(prefixos, contexto.id_usuario)),
             ExtracaoInteligente.situacao_validacao.in_(['processamento_concluido']))).all()
-        rows = [self.resposta(e.documento, e) for e in extractions if evento(e, 'CALCULO_DEMO')]
+        rows = [self.resposta(e.documento, e) for e in extractions if evento(e, 'CALCULO_DEMO')
+                and not impedido_de_decidir(e.documento, contexto.id_usuario)]
         return sorted(rows, key=lambda r: r['calculo']['data_calculo'], reverse=True)
 
     def historico(self, contexto):
         """Uma linha por decisão do Checker, a partir do retrato gravado em DECISAO_CHECKER.
         Reenvios do mesmo documento recebem sufixo de rodada: 12, 12-B, 12-C..."""
-        prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
+        prefixos = {p.id_prefixo: p for p in ContextoOperacionalService(self.session).prefixos(contexto)}
         extractions = self.session.scalars(select(ExtracaoInteligente).where(
-            ExtracaoInteligente.id_prefixo_contexto == prefix.id_prefixo)).all()
+            ExtracaoInteligente.id_prefixo_contexto.in_(prefixos),
+            ExtracaoInteligente.documento.has(escopo_documentos(prefixos, contexto.id_usuario)))).all()
         por_documento = {}
         for e in extractions:
             for d in e.historico_validacao_documental or []:
@@ -223,7 +267,7 @@ class JornadaDemoService:
                     id_documento=id_documento, rodada=rodada + 1, formato=e.documento.formato,
                     fatura=str(id_documento) + ('' if rodada == 0 else '-' + (chr(ord('A') + rodada) if rodada < 26 else str(rodada + 1))),
                     tipo='energia' if 'ENERGIA' in str(campos.get('tipo_documento') or '').upper() else 'agua',
-                    competencia=campos.get('competencia') or '', prefixo=prefix.codigo_prefixo,
+                    competencia=campos.get('competencia') or '', prefixo=prefixos[e.id_prefixo_contexto].codigo_prefixo,
                     valor=calculo.get('valor_inicial'), valor_calculado=calculo.get('valor_calculado'),
                     decisao=d.get('decisao'), motivo=d.get('motivo') or '', observacao=d.get('observacao') or '',
                     checker=d.get('usuario_nome') or '', maker=maker.nome if maker else '', data_decisao=d.get('data'),
@@ -238,8 +282,8 @@ class JornadaDemoService:
             calculation = evento(extraction, 'CALCULO_DEMO')
             if not calculation:
                 raise ContextoOperacionalError('Fatura sem cálculo válido')
-            if document.id_usuario_contexto == contexto.id_usuario or calculation['id_usuario'] == contexto.id_usuario:
-                raise SelfApprovalNotAllowedError('O criador não pode decidir sobre a própria fatura')
+            if impedido_de_decidir(document, contexto.id_usuario):
+                raise SelfApprovalNotAllowedError('Quem preparou ou encaminhou a fatura não pode decidir sobre ela')
             if decisao == 'aprovado':
                 ValidacaoDocumentalService(self.session).revalidar(extraction)
                 if politica_revisao(extraction)['bloqueia_calculo']:

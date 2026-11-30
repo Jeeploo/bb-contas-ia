@@ -16,6 +16,7 @@ export interface ContaConsumo {
 }
 export interface Documento {
     id_documento: number;
+    id_prefixo_contexto?: number | null;
     tipo_documento: string;
     formato: string;
     data_recebimento: string;
@@ -31,6 +32,7 @@ export interface PendenciaDocumental {
     bloqueia_calculo: boolean;
 }
 export interface ExtracaoInteligente {
+    id_prefixo_contexto?: number | null;
     pendencias?: PendenciaDocumental[];
     permite_envio_validacao?: boolean;
     bloqueia_calculo?: boolean;
@@ -194,10 +196,8 @@ export interface RegraCalculo { id_regra: number; nome_regra: string; versao: st
 export interface ItemRegra { id_item_regra: number; id_regra: number; nome_item: string; tipo_item: string; obrigatorio: boolean; ordem_aplicacao: number }
 
 export interface AuthSession {
-    usuario: Pick<Usuario, 'id_usuario' | 'matricula' | 'nome' | 'funcao'> & { cargo?: string | null };
+    usuario: Pick<Usuario, 'id_usuario' | 'matricula' | 'nome' | 'funcao'> & { cargo?: string | null; avatar_url?: string | null; permissoes: ("maker" | "checker")[] };
     prefixos: Pick<Prefixo, 'id_prefixo' | 'codigo_prefixo' | 'nome'>[];
-    id_prefixo_principal: number | null;
-    id_prefixo_ativo: number | null;
     expira_em: string;
 }
 

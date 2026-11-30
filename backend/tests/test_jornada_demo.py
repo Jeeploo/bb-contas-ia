@@ -57,7 +57,7 @@ class JornadaDemoTests(unittest.TestCase):
         self.assertEqual(self.calculate(r),c)
         self.assertEqual(self.resume()['calculo'],c)
         self.assertEqual(self.resume()['processamento']['extracao']['situacao_validacao'],'processamento_concluido')
-        self.assertEqual(len(self.req('get','documentos/jornada/checker',params={'id_usuario':1})),1)
+        self.assertEqual(self.req('get','documentos/jornada/checker',params={'id_usuario':1}), [])
         self.provider.interpretar_documento.assert_called_once()
 
     def test_retomada_resumo_etapa3_conclusao_sem_ia(self):
@@ -212,10 +212,11 @@ class JornadaDemoTests(unittest.TestCase):
             self.assertEqual(memory['diferenca'],'76.87')
             self.assertEqual(self.resume()['calculo'],calculation)
             self.assertEqual(self.calculate(r),calculation)
-            queue=self.req('get','documentos/jornada/checker',params={'id_usuario':1})
-            self.assertEqual(queue[0]['calculo'],calculation)
+            self.assertEqual(self.req('get','documentos/jornada/checker',params={'id_usuario':1}), [])
             self.req('post','alcadas',201,json=dict(nome_nivel='Checker',limite_financeiro='813.40',data_inicio_vigencia='2026-01-01'))
             self.req('post','usuarios',201,json=dict(matricula='C',nome='Checker',funcao='checker',situacao='ativo',id_prefixo=1,id_alcada=1))
+            queue = self.req('get', 'documentos/jornada/checker', params={'id_usuario': 2})
+            self.assertEqual(queue[0]['calculo'], calculation)
             path=f"documentos/{r['documento']['id_documento']}/decisao-checker"
             self.req('post',path,409,params={'id_usuario':1},json={'decisao':'aprovado'})
             decision=self.req('post',path,params={'id_usuario':2},json={'decisao':'aprovado'})
@@ -333,7 +334,7 @@ class JornadaDemoTests(unittest.TestCase):
         r=self.read(); self.confirm(r); self.calculate(r)
         id=r['documento']['id_documento']; path=f'documentos/{id}/decisao-checker'
         pendentes = self.req('get','faturas',params={'id_usuario':1})
-        self.assertEqual([(f['id_fatura'], f['status']) for f in pendentes], [(id, 'em_processamento')])
+        self.assertEqual({f['id_fatura']: f['status'] for f in pendentes}, {1: 'em_processamento', id: 'em_processamento'})
         self.assertIsNone(pendentes[0]['data_confirmacao'])
         self.req('post',path,403,params={'id_usuario':2},json={'decisao':'rejeitado'})
         self.req('post',path,params={'id_usuario':2},json={'decisao':'rejeitado','motivo':'Valor divergente'})
@@ -411,5 +412,5 @@ class JornadaDemoTests(unittest.TestCase):
             self.assertEqual(filtered['quantidade'],quantity)
             self.assertEqual(Decimal(str(filtered['valor_total'])),Decimal(amount))
         self.assertEqual(self.req('get','relatorios/resumo',params={'id_usuario':1,'data_inicio':'2026-10-01','data_fim':'2026-10-31'})['quantidade'],1)
-        self.req('get','relatorios/resumo',403,params={'id_usuario':1,'id_prefixo':99})
+        self.assertEqual(self.req('get','relatorios/resumo',params={'id_usuario':1,'id_prefixo':99})['quantidade'], 0)
         self.req('get','relatorios/resumo',422,params={'id_usuario':1,'data_inicio':'2027-01-01','data_fim':'2026-01-01'})

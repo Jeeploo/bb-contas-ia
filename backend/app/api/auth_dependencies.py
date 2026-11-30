@@ -6,8 +6,8 @@ from app.api.db_dependency import get_db
 from app.core.config import settings
 from app.models import Usuario
 from app.models.auth_demo import CredencialDemo, SessaoDemo
-from app.services.auth_demo import COOKIE, is_checker, now, token_hash
-from app.services.contexto_operacional import ContextoOperacionalService
+from app.services.auth_demo import COOKIE, is_checker, is_maker, now, token_hash
+from app.services.contexto_operacional import ContextoOperacionalService, escopo_documentos
 
 
 def check_origin(request):
@@ -39,7 +39,7 @@ def scope_expression(model, ids, user_id):
     from app.models import (Prefixo, ContaConsumo, Documento, ExtracaoInteligente, DadoExtraido,
         ItemExtraido, Calculo, OrdemPagamento, ItemPagamento, Aprovacao, PerfilProcessamento, UnidadeConsumidora)
     account = ContaConsumo.id_prefixo.in_(ids)
-    document = Documento.conta.has(account) | ((Documento.id_conta.is_(None)) & Documento.id_prefixo_contexto.in_(ids))
+    document = escopo_documentos(ids, user_id)
     extraction = ExtracaoInteligente.documento.has(document)
     calculation = Calculo.conta.has(account)
     order = OrdemPagamento.calculo.has(calculation)
@@ -55,11 +55,11 @@ def scope_expression(model, ids, user_id):
 async def authorize_request(request: Request, user=Depends(get_current_user), session: Session = Depends(get_db)):
     """Além do login, bloqueia cadastros administrativos e acessos por ID externo."""
     from app import models
-    ids = [p.id_prefixo for p in ContextoOperacionalService(session).ativos(user.id_usuario)]
-    if not ids:
-        raise HTTPException(403, 'Usuário sem prefixo ativo autorizado.')
-    session.info['auth_scope'] = (ids, user.id_usuario)
     parts = request.url.path.removeprefix('/api/v1/').split('/')
+    if request.method == 'GET' and parts[0] in {'relatorios', 'faturas'}:
+        return
+    ids = [p.id_prefixo for p in ContextoOperacionalService(session).ativos(user.id_usuario)]
+    session.info['auth_scope'] = (ids, user.id_usuario)
     # Cadastro não pode permitir que um usuário DEMO amplie a própria alçada/vínculos.
     allowed = request.method == 'GET' or (
         request.method == 'POST' and (
@@ -81,10 +81,9 @@ async def authorize_request(request: Request, user=Depends(get_current_user), se
     if (decisao or consulta_checker) and not checker:
         raise HTTPException(403, 'Operação exclusiva do Checker.')
     alteracao_documental = request.method in {'POST', 'PATCH'} and (
-        parts == ['documentos', 'upload'] or parts[-1:] == ['upload']
-        or parts[0] in {'documentos', 'extracoes_inteligentes', 'dados_extraidos', 'itens_extraidos'}
-        and not decisao)
-    if checker and (alteracao_documental or request.method == 'POST' and parts == ['ordens_pagamento']):
+        parts[0] in {'documentos', 'extracoes_inteligentes', 'dados_extraidos', 'itens_extraidos'} and not decisao
+        or parts[0] == 'contas_consumo' and parts[-1] in {'upload', 'calcular'})
+    if not is_maker(user) and (alteracao_documental or request.method == 'POST' and parts == ['ordens_pagamento']):
         raise HTTPException(403, 'Operação exclusiva do Maker.')
     table_models = {m.local_table.name: m.class_ for m in models.Base.registry.mappers}
     model = table_models.get(parts[0])

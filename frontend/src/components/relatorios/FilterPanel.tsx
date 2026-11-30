@@ -1,8 +1,8 @@
 // Campos do painel "Filtrar" da página Relatórios Financeiros e Operacionais.
 // A moldura, o comportamento e os campos comuns vêm de PainelFiltros.tsx.
 import type { ComponentType } from 'react';
-import { periodoInicial, periodoValido, type FiltrosFinanceiros, type OpcoesFiltroFinanceiro, type TipoConta } from '../../services/relatoriosService';
-import { CampoPeriodo, CamposLocal, PainelFiltros, type PainelState } from './PainelFiltros';
+import { periodoMensal, periodoValido, type FiltrosFinanceiros, type OpcoesFiltroFinanceiro, type TipoConta } from '../../services/relatoriosService';
+import { CampoPeriodo, CamposFatura, CamposLocal, PainelFiltros, type PainelState } from './PainelFiltros';
 
 export interface Secao { value: string; label: string; Icon: ComponentType<{ size?: number; 'aria-hidden'?: boolean }> }
 export type Rascunho = FiltrosFinanceiros & { secao: string };
@@ -26,7 +26,8 @@ export function FilterPanel({ painel, secoes, opcoes, onApply, onClear }: {
         </select>
       </label>
 
-      <CampoPeriodo periodo={draft.periodo} opcoes={opcoes} mesPadrao={periodoInicial(opcoes).mes} onChange={(periodo) => set({ periodo })} />
+      <CamposFatura concessionarias={opcoes.concessionarias} {...draft} onChange={set} />
+      <CampoPeriodo periodo={draft.periodo} opcoes={opcoes} mesPadrao={periodoMensal(opcoes).mes} onChange={(periodo) => set({ periodo })} />
 
       <label className="rf-field">
         Tipo de conta

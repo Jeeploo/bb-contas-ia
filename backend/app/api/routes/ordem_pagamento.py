@@ -19,7 +19,7 @@ DatabaseSession = Annotated[Session, Depends(get_db)]
 @router.post("", response_model=OrdemPagamentoRead, status_code=status.HTTP_201_CREATED)
 def create(data: OrdemPagamentoCreate, session: DatabaseSession, user=Depends(get_current_user)):
     if user is not None:  # Production dependency always returns an authenticated user.
-        data = data.model_copy(update={"id_usuario_criador": user.id_usuario})
+        data = data.model_copy(update={"id_usuario_criador": user.id_usuario, "situacao": "pendente"})
     return OrdemPagamentoService(session).create(data)
 
 

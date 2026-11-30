@@ -271,3 +271,51 @@ test('devolvida e em correção retornam ao resumo mesmo com cálculo ou envio a
     assert.equal(journeyStep({...review,situacao_validacao:status,historico_validacao_documental:[{evento:'ENVIADO_PARA_VALIDACAO'}]}, calculation),2);
   }
 });
+
+import { MemoryRouter } from 'react-router-dom';
+import { AuthContext } from '../src/auth/AuthContext';
+import { Sidebar, Topbar } from '../src/components/payment/AppShell';
+import { avatarUsuario } from '../src/auth/perfil';
+import { PERIODO_PADRAO, FILTROS_PADRAO, urlExportacao } from '../src/services/relatoriosService';
+
+test('cabeçalho sem seletor global preserva perfil e saída; gerente vê ambas as opções', () => {
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <AuthContext.Provider value={{
+        session: {
+          usuario: { id_usuario: 1, matricula: 'DEMO-barbara', nome: 'Bárbara Almeida',
+            cargo: 'Gerente regional', funcao: 'maker checker', permissoes: ['maker', 'checker'] },
+          prefixos: [
+            { id_prefixo: 1, codigo_prefixo: 'PE-0325', nome: 'Recife' },
+            { id_prefixo: 2, codigo_prefixo: 'SP-1227', nome: 'São Paulo' },
+          ],
+          expira_em: '',
+        },
+        loading: false, error: '', login: async () => {}, logout: async () => {},
+      }}>
+        <Topbar /><Sidebar />
+      </AuthContext.Provider>
+    </MemoryRouter>,
+  );
+  for (const label of ['Bárbara Almeida', 'Gerente regional', 'Sair', 'Notificações', 'avatar-demo-feminino.jpeg',
+    'href="/pagamentos"', 'href="/aprovacoes"']) assert.ok(html.includes(label), label);
+  assert.doesNotMatch(html, /<select|Prefixo ativo|Selecione uma unidade|PE-0325|SP-1227/);
+});
+
+test('avatares usam matrícula explícita e permitem imagem individual', () => {
+  for (const nome of ['barbara', 'camila', 'fernanda'])
+    assert.equal(avatarUsuario({ matricula: 'DEMO-' + nome }), '/assets/avatar-demo-feminino.jpeg');
+  for (const nome of ['luiz', 'marcos', 'pedro', 'rafael'])
+    assert.equal(avatarUsuario({ matricula: 'DEMO-' + nome }), '/assets/avatar-demo.png');
+  assert.equal(avatarUsuario({ matricula: 'DEMO-barbara', avatar_url: '/perfil.jpg' }), '/perfil.jpg');
+});
+
+test('relatório inicia no período global e exporta só filtros explícitos', () => {
+  assert.equal(PERIODO_PADRAO.tipo, 'todos');
+  const url = new URL(urlExportacao({ ...FILTROS_PADRAO, estado: 'PE', agencia: 'PE-0325' }));
+  assert.equal(url.pathname, '/api/v1/relatorios/exportacao');
+  assert.deepEqual(Object.fromEntries(url.searchParams), { periodo_tipo: 'todos', estado: 'PE', agencia: 'PE-0325' });
+  const consumo = new URL(urlExportacao({ ...FILTROS_PADRAO, conta: 'agua' }, true));
+  assert.equal(consumo.searchParams.get('somente_consumo'), 'true');
+  assert.equal(consumo.searchParams.get('conta'), 'agua');
+});

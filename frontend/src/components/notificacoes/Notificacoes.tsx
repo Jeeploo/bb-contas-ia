@@ -72,7 +72,7 @@ export function Notificacoes() {
   const painel = useRef<HTMLDivElement>(null);
 
   const carregar = useCallback(() => listarNotificacoes().then(dados => { setLista(dados); setErro(""); }).catch(e => setErro(errorMessage(e))), []);
-  useEffect(() => { void carregar(); }, [carregar, pathname, session?.id_prefixo_ativo]);
+  useEffect(() => { void carregar(); }, [carregar, pathname, session?.usuario.id_usuario]);
   useEffect(() => ouvirFilaChecker(() => { void carregar(); }), [carregar]);
 
   const posicionar = useCallback(() => {
@@ -157,7 +157,7 @@ export function Notificacoes() {
             {!grupos.length && <p className="notif-vazio">{filtro === 'naoLidas' ? 'Nenhuma notificação não lida.' : 'Nenhuma notificação.'}</p>}
           </div>
           <div className="notif-rodape">
-            <button type="button" className="notif-link" onClick={() => { setAberto(false); navigate(perfilChecker(session?.usuario.funcao) ? '/aprovacoes' : '/faturas'); }}>Ver todas</button>
+            <button type="button" className="notif-link" onClick={() => { setAberto(false); navigate(perfilChecker(session?.usuario) ? '/aprovacoes' : '/faturas'); }}>Ver todas</button>
           </div>
         </div>,
         document.body,

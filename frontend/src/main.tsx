@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { perfilChecker } from "./auth/perfil";
+import { perfilChecker, perfilMaker } from "./auth/perfil";
 import { AuthProvider } from "./auth/AuthProvider";
 import { useAuth } from "./auth/AuthContext";
 import { AppShell } from "./components/payment/AppShell";
@@ -27,8 +27,8 @@ function App() {
         />
         <Route element={session ? <AppShell /> : <Navigate to="/" replace />}>
           <Route path="inicio" element={<BoasVindas />} />
-          <Route path="pagamentos" element={perfilChecker(session?.usuario.funcao) ? <Navigate to="/inicio" replace /> : <PaymentJourney />} />
-          <Route path="aprovacoes" element={perfilChecker(session?.usuario.funcao) ? <Aprovacoes /> : <Navigate to="/inicio" replace />} />
+          <Route path="pagamentos" element={!perfilMaker(session?.usuario) ? <Navigate to="/inicio" replace /> : <PaymentJourney />} />
+          <Route path="aprovacoes" element={perfilChecker(session?.usuario) ? <Aprovacoes /> : <Navigate to="/inicio" replace />} />
           <Route path="faturas" element={<InvoiceHistory />} />
           <Route path="relatorios" element={<Relatorios />} />
           <Route path="relatorios/financeiros" element={<RelatoriosFinanceiros />} />

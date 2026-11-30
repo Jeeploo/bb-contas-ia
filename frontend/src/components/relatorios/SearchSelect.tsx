@@ -69,7 +69,7 @@ export function SearchSelect({ label, todosLabel, value, options, onChange, disa
       />
       {aberto && (
         <ul id={listId} role="listbox" aria-label={label} className="rf-search__list">
-          {filtradas.length ? filtradas.slice(0, 60).map((o, i) => (
+          {filtradas.length ? filtradas.map((o, i) => (
             <li
               key={o.value || '__todos'}
               id={`${id}-op-${i}`}

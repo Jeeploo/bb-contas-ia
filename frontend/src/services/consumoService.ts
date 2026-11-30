@@ -1,10 +1,10 @@
 import { request } from "../api/client";
-import type { OpcoesLocal, OpcoesPeriodo, Periodo } from "./relatoriosService";
+import { urlRelatorioConsumo, type FiltrosFatura, type OpcoesLocal, type OpcoesPeriodo, type Periodo } from "./relatoriosService";
 
 export type TipoConsumo = "agua" | "energia";
 interface Unidade { pfx: string; nome: string }
 
-export interface FiltrosConsumo {
+export interface FiltrosConsumo extends FiltrosFatura {
   periodo: Periodo;
   regiao: string;
   estado: string;
@@ -45,12 +45,5 @@ export async function getOpcoesConsumo(): Promise<OpcoesConsumo> {
   return request<OpcoesConsumo>('/relatorios/consumo/filtros');
 }
 
-export async function getRelatorioConsumo(f: FiltrosConsumo): Promise<RelatorioConsumo> {
-  const p = new URLSearchParams();
-  p.set('periodo_tipo', f.periodo.tipo);
-  if (f.periodo.tipo === 'mes') p.set('mes', f.periodo.mes);
-  if (f.periodo.tipo === 'ano') p.set('ano', f.periodo.ano);
-  if (f.periodo.tipo === 'intervalo') { p.set('data_inicio', f.periodo.de); p.set('data_fim', f.periodo.ate); }
-  (['regiao', 'estado', 'cidade', 'agencia', 'superintendencia', 'diretoria'] as const).forEach((k) => { if (f[k]) p.set(k, f[k]); });
-  return request<RelatorioConsumo>('/relatorios/consumo?' + p.toString());
-}
+export const getRelatorioConsumo = (filtros: FiltrosConsumo) =>
+  request<RelatorioConsumo>(urlRelatorioConsumo(filtros));

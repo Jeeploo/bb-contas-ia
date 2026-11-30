@@ -40,9 +40,8 @@ class LeituraInteligenteService:
                 raise EntityNotFoundError('Documento', document_id)
             if contexto is None:
                 raise ContextoOperacionalError('Leitura inteligente exige contexto de usuário')
-            prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
-            if prefix.id_prefixo != (document.conta.id_prefixo if document.conta else document.id_prefixo_contexto):
-                raise ContextoOperacionalError('Prefixo selecionado diferente do prefixo da conta')
+            prefix = ContextoOperacionalService(self.session).para_documento(contexto, document)
+            prefix_id = prefix.id_prefixo if prefix else None
             try:
                 data = storage_for_document(document, self.storage).read(document_storage_key(document))
                 mime = MIMES.get('.'+document.formato.lower())
@@ -60,7 +59,7 @@ class LeituraInteligenteService:
                 ExtracaoInteligente.id_documento == document_id,
                 ExtracaoInteligente.metadados_ia['status'].as_string() == 'concluida').order_by(ExtracaoInteligente.id_extracao.desc()))
             if not reprocessar and existing and (existing.metadados_ia or {}).get('sha256_documento') == fingerprint:
-                if existing.id_usuario_contexto != contexto.id_usuario or existing.id_prefixo_contexto != prefix.id_prefixo:
+                if existing.id_usuario_contexto != contexto.id_usuario or existing.id_prefixo_contexto != prefix_id:
                     ValidacaoDocumentalService(self.session).revalidar(existing, contexto)
                 from app.services.conta_consumo import ContaConsumoService
                 ContaConsumoService(self.session).criar_da_leitura(existing)

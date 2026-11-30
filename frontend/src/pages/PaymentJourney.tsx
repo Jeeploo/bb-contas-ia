@@ -75,7 +75,7 @@ function EnvioConcluidoPopup({ onClose }: { onClose: () => void }) {
 export function PaymentJourney() {
   const [params, setParams] = useSearchParams();
   const faturaUrl = Number(params.get("fatura"));
-  const { session, changingPrefix, selectPrefix } = useAuth();
+  const { session } = useAuth();
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [restoring, setRestoring] = useState(true);
@@ -104,11 +104,24 @@ export function PaymentJourney() {
   // falta calcular; 4 = calculada (enviada ao Checker — a jornada é encerrada e volta ao upload).
   const derivedStep = journeyStep(result?.extracao, calculo);
   const enviado = derivedStep >= 4;
+  const encaminhada = derivedStep >= 3 && result?.extracao.historico_validacao_documental
+    ?.some(h => h.evento === "ENVIADO_PARA_VALIDACAO");
   const step = !result || changingFile ? 1 : 2;
 
   const prefixos = session?.prefixos ?? [];
-  const selectedPrefix = prefixos.find(p=>p.id_prefixo === session?.id_prefixo_ativo);
-  const needsPrefix = prefixos.length > 1 && !session?.id_prefixo_ativo;
+  const evidencia = result?.extracao.evidencias_validacao_documental;
+  const prefixoVinculado = result?.extracao.id_prefixo_contexto;
+  const prefixoSugerido = prefixos.find(p => p.id_prefixo === evidencia?.id_prefixo_sugerido);
+  const selectedPrefix = prefixos.find(p => p.id_prefixo === prefixoVinculado) ?? prefixoSugerido;
+
+  async function vincularPrefixo(id: number) {
+    if (!result || !id) return;
+    setBusy(true); setError("");
+    try {
+      aplicar(await api.confirmarJornada(result.documento.id_documento, {}, false, id));
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(false); }
+  }
   const restoreRequest = useRef<{ key: string; promise: Promise<JornadaPersistida> } | null>(null);
   function aplicar(j: JornadaPersistida) {
     setDoc(j.documento ?? undefined);
@@ -121,8 +134,7 @@ export function PaymentJourney() {
     setResult(undefined); setCalculo(undefined); setDoc(undefined); setFile(undefined);
     setProcessingVisible(false); setBusy(false); setSending(false); setError('');
     setAssociating(false); setAssociationError(''); setChangingFile(false);
-    if (needsPrefix) { setRestoring(false); return () => { active = false; }; }
-    const key = `${session?.usuario.id_usuario}:${session?.id_prefixo_ativo}:${restoreAttempt}:${faturaUrl}`;
+    const key = `${session?.usuario.id_usuario}:${restoreAttempt}:${faturaUrl}`;
     // Reutiliza a consulta em andamento durante a repetição de efeitos do StrictMode.
     if (!restoreRequest.current || restoreRequest.current.key !== key)
       restoreRequest.current = { key, promise: faturaUrl > 0 ? api.jornadaDocumento(faturaUrl) : api.retomarJornada() };
@@ -142,13 +154,13 @@ export function PaymentJourney() {
         if (active) setRestoring(false);
       });
     return () => { active = false; };
-  }, [session?.usuario.id_usuario, session?.id_prefixo_ativo, restoreAttempt, needsPrefix, faturaUrl]);
+  }, [session?.usuario.id_usuario, restoreAttempt, faturaUrl]);
 
   async function process(nextFile?: File) {
     // nextFile = arquivo recém-escolhido: força novo upload e nova leitura.
     const sourceFile = nextFile ?? file;
     const currentDoc = nextFile ? undefined : doc;
-    if ((!sourceFile && !currentDoc) || !selectedPrefix || changingPrefix || busy) return;
+    if ((!sourceFile && !currentDoc) || busy) return;
     setProcessingAttempt(attempt => attempt + 1);
     setProcessingPhase('uploading');
     setProcessingVisible(true);
@@ -172,13 +184,13 @@ export function PaymentJourney() {
   function escolherArquivo(f?: File) {
     setError("");
     if (!f) return;
-    if (!selectedPrefix) { setError("Selecione um prefixo autorizado antes de enviar a fatura."); return; }
     setFile(f);
     void process(f);
   }
   function showProcessedSummary() {
     if (!processedResult) return;
     setResult(processedResult);
+    setDoc(processedResult.documento);
     setCalculo(undefined);
     setProcessingVisible(false);
     setChangingFile(false);
@@ -198,12 +210,12 @@ export function PaymentJourney() {
   }
   // "Confirmar e enviar ao Checker": confirma os dados (se ainda não confirmados) e calcula.
   async function enviarAoChecker() {
-    if (!result) return;
+    if (!result || !selectedPrefix) return;
     const id = result.documento.id_documento;
     setBusy(true); setSending(true); setError("");
     try {
-      if (derivedStep < 3) {
-        const confirmada = await api.confirmarJornada(id, {}, true);
+      if (!encaminhada) {
+        const confirmada = await api.confirmarJornada(id, {}, true, selectedPrefix.id_prefixo);
         aplicar(confirmada);
         if (confirmada.processamento?.extracao.bloqueia_calculo) {
           setError("A fatura possui pendências que impedem o envio ao Checker. Corrija os dados indicados e tente novamente.");
@@ -289,8 +301,8 @@ export function PaymentJourney() {
   const conferencia = result ? conferenciaValor(result) : undefined;
   const pendencias = extracao?.pendencias ?? [];
   const pendenteConcessionaria = pendencias.some(p => p.tipo === "CORRESPONDENCIA_CONCESSIONARIA");
-  const podeEnviar = !!result && !!extracao && result.campos_encontrados.length > 0
-    && (derivedStep >= 3 ? !extracao.bloqueia_calculo : canSubmitReview(extracao));
+  const podeEnviar = !!prefixoVinculado && !!result && !!extracao && result.campos_encontrados.length > 0
+    && (encaminhada ? !extracao.bloqueia_calculo : canSubmitReview(extracao));
   const historico = extracao?.historico_validacao_documental?.filter(h => ["ENVIADO_MAKER","REENVIADO","CORRIGIDO_MAKER","DECISAO_CHECKER"].includes(String(h.evento))) ?? [];
   const decisaoChecker = extracao?.historico_validacao_documental?.slice().reverse().find(h => h.evento === "DECISAO_CHECKER");
 
@@ -317,22 +329,12 @@ export function PaymentJourney() {
         ) : (
           <section className="card upload-card">
             <div className="upload-heading"><span className="section-number">1</span><div><h2>Upload da fatura</h2><p>Envie uma imagem ou PDF para leitura automática dos dados</p></div></div>
-            {prefixos.length > 1 && <label>Prefixo
-              <select aria-label="Prefixo" disabled={changingPrefix} value={selectedPrefix?.id_prefixo ?? ""} onChange={async (e) => {
-                setDoc(undefined); setError("");
-                try { await selectPrefix(Number(e.target.value)); } catch (err) { setError(errorMessage(err)); }
-              }}>
-                <option value="" disabled>Selecione um prefixo autorizado</option>
-                {prefixos.map(p=><option key={p.id_prefixo} value={p.id_prefixo}>{p.codigo_prefixo} — {p.nome}</option>)}
-              </select>
-            </label>}
-            {!prefixos.length && <p>Nenhum prefixo ativo autorizado.</p>}
             {doc && !result && !file ? (
               <>
                 <p>Documento #{doc.id_documento} recuperado. Continue a leitura sem reenviar o arquivo.</p>
                 <div className="actions">
                   <button disabled={busy} onClick={() => void reset()}>Escolher outro arquivo</button>
-                  <button className="primary" disabled={busy || !selectedPrefix || changingPrefix} onClick={() => void process()}>Continuar leitura</button>
+                  <button className="primary" disabled={busy} onClick={() => void process()}>Continuar leitura</button>
                 </div>
               </>
             ) : <UploadArea onChange={escolherArquivo} />}
@@ -353,6 +355,20 @@ export function PaymentJourney() {
             <div className="resumo-corpo">
               <div className="resumo-esquerda">
                 <div className="upload-heading resumo-heading"><span className="section-number">2</span><div><h2>Resumo da fatura</h2><p>Confira os dados extraídos, edite o que for necessário e confirme o envio ao Checker</p></div></div>
+                <label className="resumo-prefixo">Prefixo da fatura
+                  <select aria-label="Prefixo da fatura" value={selectedPrefix?.id_prefixo ?? ""}
+                    disabled={busy || editingField || encaminhada || !!result.documento.id_conta}
+                    onChange={e => void vincularPrefixo(Number(e.target.value))}>
+                    <option value="" disabled>Selecione um prefixo autorizado</option>
+                    {prefixos.map(p => <option key={p.id_prefixo} value={p.id_prefixo}>{p.codigo_prefixo} — {p.nome}</option>)}
+                  </select>
+                </label>
+                {!prefixoVinculado && prefixoSugerido && <button type="button" disabled={busy || editingField}
+                  onClick={() => void vincularPrefixo(prefixoSugerido.id_prefixo)}>Confirmar prefixo sugerido</button>}
+                {!prefixoVinculado && <p>{!prefixos.length ? "Você não possui prefixos autorizados para encaminhar esta fatura."
+                  : prefixoSugerido ? "Prefixo sugerido pelo cadastro da unidade consumidora. Confira antes de enviar."
+                  : evidencia?.identificacao_prefixo === "ambigua" ? "A leitura encontrou mais de uma concessionária possível. Confirme o prefixo."
+                  : "Prefixo não identificado. Selecione o vínculo da fatura."}</p>}
                 {result.campos_encontrados.length
                   ? <ResumoCampos campos={resumoCampos} busy={busy} onEditingChange={setEditingField} />
                   : <p>Nenhum campo extraído. Envie outro documento com dados legíveis.</p>}

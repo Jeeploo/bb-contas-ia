@@ -101,21 +101,19 @@ class DemoAuthTests(ApiTestCase):
         self.assertEqual(self.client.get('/api/v1/auth/sessao').status_code,401)
         with patch.object(settings,'demo_auth_enabled',False):self.assertEqual(self.login().status_code,503)
 
-    def test_prefixo_unico_automatico(self):
+    def test_prefixo_unico_exposto_como_vinculo(self):
         data=self.login().json()
         self.assertEqual([p['codigo_prefixo'] for p in data['prefixos']],['REC-DEMO'])
-        self.assertEqual(data['id_prefixo_ativo'],data['id_prefixo_principal'])
+        self.assertNotIn('id_prefixo_ativo', data)
         self.assertEqual([p['codigo_prefixo'] for p in self.client.get('/api/v1/prefixos').json()],['REC-DEMO'])
         self.assertEqual(len(self.client.get('/api/v1/usuarios').json()),1)
 
-    def test_multi_prefixo_persistido_e_externo_recusado(self):
-        data=self.login('DEMO-maker-multi').json()
-        self.assertEqual({p['codigo_prefixo'] for p in data['prefixos']},{'REC-DEMO','PAU-DEMO'})
-        paulista=next(p['id_prefixo'] for p in data['prefixos'] if p['codigo_prefixo']=='PAU-DEMO')
-        self.assertEqual(self.client.patch('/api/v1/auth/prefixo',json=dict(id_prefixo=paulista)).status_code,200)
-        self.assertEqual(self.client.get('/api/v1/auth/sessao').json()['id_prefixo_ativo'],paulista)
-        self.assertEqual(self.client.patch('/api/v1/auth/prefixo',json=dict(id_prefixo=999)).status_code,403)
-        self.assertEqual(self.client.get('/api/v1/auth/sessao').json()['id_prefixo_ativo'],paulista)
+    def test_sessao_com_varios_vinculos_sem_prefixo_ativo(self):
+        data = self.login('DEMO-maker-multi').json()
+        self.assertEqual({p['codigo_prefixo'] for p in data['prefixos']}, {'REC-DEMO', 'PAU-DEMO'})
+        self.assertNotIn('id_prefixo_ativo', data)
+        self.assertEqual(self.client.patch('/api/v1/auth/prefixo', json={'id_prefixo': 1}).status_code, 404)
+        self.assertEqual(self.client.get('/api/v1/documentos/jornada/atual').status_code, 200)
 
     def test_identidade_forjada_e_edicao_de_privilegios_recusadas(self):
         self.login();other=self.manifest['usuarios']['checker']['id_usuario']
@@ -144,12 +142,130 @@ class DemoAuthTests(ApiTestCase):
         self.assertEqual(self.client.patch('/api/v1/notificacoes/1-0/lida').status_code, 404)
         self.assertEqual(self.client.post('/api/v1/notificacoes/marcar-lidas').status_code, 204)
         options = self.client.get('/api/v1/relatorios/financeiros/filtros').json()
-        self.assertEqual([a['id'] for a in options['agencias']], ['REC-DEMO'])
-        self.assertEqual(self.client.get('/api/v1/relatorios/consumo', params={'id_prefixo': 999}).status_code, 403)
+        self.assertTrue({'REC-DEMO', 'PAU-DEMO'} <= {a['id'] for a in options['agencias']})
+        self.assertEqual(self.client.get('/api/v1/relatorios/consumo', params={'id_prefixo': 999}).status_code, 200)
         self.login('DEMO-checker')
         self.assertEqual(self.client.get('/api/v1/documentos/jornada/checker/historico').status_code, 200)
         self.assertEqual(self.client.post('/api/v1/documentos/upload',
                                           files={'file': ('c.png', image_bytes(), 'image/png')}).status_code, 403)
+
+    def test_upload_sem_prefixo_com_reenvio_e_checker_duplo(self):
+        gerencia = self.manifest['usuarios']['checker']['id_usuario']
+        with Session(self.engine) as session:
+            session.get(Usuario, gerencia).funcao = 'maker checker'
+            session.commit()
+        auth = self.login('DEMO-checker').json()
+        self.assertEqual(set(auth['usuario']['permissoes']), {'maker', 'checker'})
+        self.assertEqual(self.client.get('/api/v1/documentos/jornada/checker').status_code, 200)
+        rec = self.manifest['prefixos']['REC-DEMO']['id_prefixo']
+        pau = self.manifest['prefixos']['PAU-DEMO']['id_prefixo']
+        # O Maker de Recife, que também passa a ser Checker, terá alçada vigente.
+        maker = self.manifest['usuarios']['maker']['id_usuario']
+        with Session(self.engine) as session:
+            outro = session.get(Usuario, maker)
+            outro.funcao = 'maker checker'
+            outro.id_alcada = session.get(Usuario, gerencia).id_alcada
+            session.commit()
+        self.login()
+        with TemporaryDirectory() as directory, patch.object(settings, 'document_storage_path', directory), patch.object(settings, 'demo_mode', True):
+            response = self.client.post('/api/v1/documentos/upload', files={'file': ('conta.png', image_bytes(), 'image/png')})
+            self.assertEqual(response.status_code, 201, response.text)
+            doc = response.json()
+            self.assertIsNone(doc['id_prefixo_contexto'])
+            base = f"/api/v1/documentos/{doc['id_documento']}"
+            leitura = dict(tipo_documento='ENERGIA', uf='PE', municipio='Recife',
+                           concessionaria=self.manifest['concessionarias']['energia']['razao_social'],
+                           unidade_consumidora='UC-REC-ENERGIA-DEMO-001', competencia='2026-09',
+                           data_vencimento='2026-10-21', valor_total='92.66', consumo='31')
+            result = self.client.post(base + '/interpretacao', json={'leitura': leitura})
+            self.assertEqual(result.status_code, 201, result.text)
+            self.assertEqual(result.json()['evidencias_validacao_documental']['id_prefixo_sugerido'], rec)
+            self.assertEqual(self.client.post(base + '/confirmar-jornada', json={'id_prefixo': pau}).status_code, 403)
+            self.assertEqual(self.client.post(base + '/confirmar-jornada', json={}).status_code, 403)
+            self.assertEqual(self.client.get(base + '/arquivo').content, image_bytes())
+            self.assertEqual(self.client.get('/api/v1/documentos/jornada/atual').json()['documento']['id_documento'], doc['id_documento'])
+            response = self.client.post(base + '/confirmar-jornada', json={'id_prefixo': rec})
+            self.assertEqual(response.status_code, 200, response.text)
+            response = self.client.post(base + '/calcular-demo')
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(self.client.post(base + '/decisao-checker', json={'decisao': 'aprovado'}).status_code, 409)
+            self.login('DEMO-maker-paulista')
+            self.assertEqual(self.client.get(base + '/arquivo').status_code, 404)
+            self.login('DEMO-limite-baixo')
+            response = self.client.post(base + '/decisao-checker', json={'decisao': 'aprovado'})
+            self.assertEqual(response.status_code, 403, response.text)
+            self.assertIn('Alçada', response.text)
+            self.login('DEMO-checker')
+            response = self.client.post(base + '/decisao-checker', json={'decisao': 'rejeitado', 'motivo': 'Revisar valor'})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.login()
+            response = self.client.post(base + '/confirmar-jornada', json={'id_prefixo': rec})
+            self.assertEqual(response.status_code, 200, response.text)
+            response = self.client.post(base + '/calcular-demo')
+            self.assertEqual(response.status_code, 200, response.text)
+            self.login()
+            self.assertEqual(self.client.post(base + '/decisao-checker', json={'decisao': 'aprovado'}).status_code, 409)
+            # Um responsável registrado somente na rodada anterior também fica impedido.
+            with Session(self.engine) as session:
+                anterior = session.query(Usuario).filter_by(matricula='DEMO-maker-multi').one()
+                anterior.funcao = 'maker checker'
+                anterior.id_alcada = session.get(Usuario, gerencia).id_alcada
+                extraction = session.get(models.Documento, doc['id_documento']).extracoes[0]
+                history = extraction.historico_validacao_documental
+                primeira_rodada = next(i for i, event in enumerate(history) if event.get('evento') == 'ENVIADO_MAKER')
+                extraction.historico_validacao_documental = [
+                    *history[:primeira_rodada],
+                    {**history[primeira_rodada], 'id_usuario': anterior.id_usuario},
+                    *history[primeira_rodada + 1:],
+                ]
+                session.commit()
+            self.login('DEMO-maker-multi')
+            self.assertEqual(self.client.post(base + '/decisao-checker', json={'decisao': 'aprovado'}).status_code, 409)
+            self.login('DEMO-checker')
+            response = self.client.post(base + '/decisao-checker', json={'decisao': 'aprovado'})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(self.client.get('/api/v1/relatorios/resumo').json()['quantidade'], 1)
+
+    def test_relatorios_globais_sem_limite_e_csv_filtrado(self):
+        from datetime import datetime
+        from decimal import Decimal
+        from app.services.jornada_demo import registrar
+        prefixos = [self.manifest['prefixos'][codigo]['id_prefixo'] for codigo in ('REC-DEMO', 'PAU-DEMO')]
+        with Session(self.engine) as session:
+            concessionaria = self.manifest['concessionarias']['energia']['id_concessionaria']
+            for index in range(105):
+                prefixo = prefixos[index % 2]
+                doc = models.Documento(tipo_documento='fatura', formato='pdf', data_recebimento=datetime(2026, 9, 1),
+                    caminho_arquivo=f'existente/{index}.pdf', origem='snapshot', id_prefixo_contexto=prefixo)
+                ext = models.ExtracaoInteligente(documento=doc, data_processamento=datetime(2026, 9, 1),
+                    situacao_validacao='confirmada_checker', id_prefixo_contexto=prefixo)
+                registrar(ext, 'DECISAO_CHECKER', decisao='aprovado', calculo={'valor_calculado': '8.50'},
+                          campos=[{'campo': key, 'valor': value} for key, value in
+                                  dict(tipo_documento='ENERGIA', competencia='2026-09', valor_original='10.00',
+                                       consumo='3', concessionaria=session.get(models.Concessionaria, concessionaria).razao_social).items()])
+                session.add(doc)
+            session.commit()
+        for login in ('DEMO-maker', 'DEMO-maker-paulista'):
+            self.assertEqual(self.login(login).status_code, 200)
+            response = self.client.get('/api/v1/relatorios/financeiros')
+            self.assertEqual(response.status_code, 200, response.text)
+            kpis = response.json()['kpis']
+            self.assertEqual(kpis['faturas']['valor'], 105)
+            self.assertEqual(Decimal(kpis['total']['valor']), Decimal('892.50'))
+            self.assertEqual(Decimal(kpis['original']['valor']), Decimal('1050.00'))
+            consumo = self.client.get('/api/v1/relatorios/consumo').json()
+            self.assertEqual(Decimal(consumo['totais']['energia']), 315)
+            response = self.client.get('/api/v1/relatorios/exportacao', params={
+                'id_prefixo': prefixos[1], 'competencia_fatura': '2026-09', 'situacao': 'validada', 'conta': 'energia'})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(len(response.text.splitlines()), 53)
+            self.assertTrue(all('PAU-DEMO' in row for row in response.text.splitlines()[1:]))
+            response = self.client.get('/api/v1/relatorios/exportacao', params={'somente_consumo': True})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(len(response.text.splitlines()), 106)
+        with Session(self.engine) as session:
+            self.assertEqual(session.query(models.Documento).filter(models.Documento.origem == 'snapshot').count(), 105)
+            self.assertEqual(session.query(models.ExtracaoInteligente).filter_by(situacao_validacao='confirmada_checker').count(), 105)
 
     def test_processamento_recebe_identidade_da_sessao_e_isola_documentos(self):
         self.login();temp=TemporaryDirectory();self.addCleanup(temp.cleanup)
@@ -160,7 +276,9 @@ class DemoAuthTests(ApiTestCase):
             r=self.client.post('/api/v1/documentos/upload',files={'file':('c.png',image_bytes(),'image/png')});self.assertEqual(r.status_code,201,r.text)
             id=r.json()['id_documento'];r=self.client.post(f'/api/v1/documentos/{id}/processar-inteligente');self.assertEqual(r.status_code,200,r.text)
             self.assertEqual(r.json()['extracao']['id_usuario_contexto'],self.manifest['usuarios']['maker']['id_usuario'])
-            self.assertEqual(r.json()['extracao']['id_prefixo_contexto'],self.manifest['prefixos']['REC-DEMO']['id_prefixo'])
+            self.assertIsNone(r.json()['extracao']['id_prefixo_contexto'])
+            self.assertEqual(r.json()['extracao']['evidencias_validacao_documental']['id_prefixo_sugerido'],
+                             self.manifest['prefixos']['REC-DEMO']['id_prefixo'])
             self.login('DEMO-maker-paulista')
             self.assertEqual(self.client.get(f'/api/v1/documentos/{id}').status_code,404)
             self.assertEqual(self.client.post(f'/api/v1/documentos/{id}/processar-inteligente').status_code,404)
@@ -223,7 +341,7 @@ class DemoAuthTests(ApiTestCase):
         with Session(self.engine) as s:
             for link in s.query(models.UsuarioPrefixo).filter_by(id_usuario=self.manifest['usuarios']['maker']['id_usuario']): link.ativo=False; link.principal=False
             s.commit()
-        self.assertEqual(self.client.post(self.endpoint(),json={'id_concessionaria':1}).status_code,403)
+        self.assertEqual(self.client.post(self.endpoint(),json={'id_concessionaria':1}).status_code,404)
 
     def test_listagem_minima_ativa(self):
         self.login()

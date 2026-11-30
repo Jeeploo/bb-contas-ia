@@ -8,8 +8,6 @@ from app.core.config import settings
 from app.models import Usuario
 from app.models.auth_demo import CredencialDemo
 from app.services.auth_demo import authenticate, session_view, COOKIE
-from app.services.contexto_operacional import ContextoOperacionalService
-from app.services.exceptions import ContextoOperacionalError, EntityNotFoundError
 
 router = APIRouter(prefix='/auth', tags=['Autenticação DEMO'])
 
@@ -19,11 +17,6 @@ class LoginDemo(BaseModel):
     matricula: str = Field(min_length=1, max_length=100)
     senha: SecretStr = Field(min_length=1, max_length=256)
     segundo_fator: SecretStr = Field(min_length=1, max_length=100)
-
-
-class PrefixoAtivo(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    id_prefixo: int = Field(gt=0)
 
 
 @router.get('/config')
@@ -69,18 +62,6 @@ def login(data: LoginDemo, request: Request, response: Response, session: Sessio
 
 @router.get('/sessao')
 def current(response: Response, user=Depends(get_current_user), auth=Depends(get_demo_session), session: Session = Depends(get_db)):
-    response.headers['Cache-Control'] = 'no-store'
-    return session_view(session, auth, user)
-
-
-@router.patch('/prefixo')
-def select_prefix(data: PrefixoAtivo, response: Response, user=Depends(get_current_user), auth=Depends(get_demo_session), session: Session = Depends(get_db)):
-    try:
-        prefix = ContextoOperacionalService(session).resolver(user.id_usuario, data.id_prefixo)
-    except (ContextoOperacionalError, EntityNotFoundError):
-        raise HTTPException(403, 'Prefixo não autorizado.') from None
-    auth.id_prefixo = prefix.id_prefixo
-    session.commit()
     response.headers['Cache-Control'] = 'no-store'
     return session_view(session, auth, user)
 

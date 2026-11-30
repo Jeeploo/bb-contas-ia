@@ -8,7 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from app.services.auth_demo import is_checker
 from app.api.dependencies import get_contexto_operacional, get_db
 from app.models import ExtracaoInteligente, NotificacaoLida, Usuario
-from app.services.jornada_demo import evento
+from app.services.jornada_demo import evento, impedido_de_decidir
+from app.services.contexto_operacional import ContextoOperacionalService, escopo_documentos
 
 router = APIRouter(prefix='/notificacoes', tags=['Notificações'])
 
@@ -36,11 +37,14 @@ def aviso_vencimento(e, leituras):
 def notificacoes(session, contexto):
     usuario = session.get(Usuario, contexto.id_usuario)
     checker = is_checker(usuario)
+    ids = [p.id_prefixo for p in ContextoOperacionalService(session).prefixos(contexto)]
     leituras = set(session.scalars(select(NotificacaoLida.evento).where(
-        NotificacaoLida.id_usuario == contexto.id_usuario, NotificacaoLida.id_prefixo == contexto.id_prefixo)))
+        NotificacaoLida.id_usuario == contexto.id_usuario, NotificacaoLida.id_prefixo.in_(ids))))
     rows = []
     for e in session.scalars(select(ExtracaoInteligente).where(
-            ExtracaoInteligente.id_prefixo_contexto == contexto.id_prefixo)):
+            ExtracaoInteligente.id_prefixo_contexto.in_(ids),
+            ExtracaoInteligente.documento.has(escopo_documentos(ids, contexto.id_usuario)))):
+        inicio = len(rows)
         maker = e.documento.id_usuario_contexto == contexto.id_usuario
         if not (checker or maker):
             continue
@@ -49,7 +53,7 @@ def notificacoes(session, contexto):
         if em_aberto and (aviso := aviso_vencimento(e, leituras)):
             rows.append(aviso)
         for i, h in enumerate(e.historico_validacao_documental or []):
-            if h == calculo and checker and not maker:
+            if h == calculo and checker and not impedido_de_decidir(e.documento, contexto.id_usuario):
                 tipo, titulo, detalhe = 'conferir', 'Fatura pronta para conferência', ''
             elif maker and h.get('evento') == 'DECISAO_CHECKER':
                 devolvida = h.get('decisao') == 'rejeitado'
@@ -61,6 +65,8 @@ def notificacoes(session, contexto):
             chave = f'{e.id_extracao}-{i}'
             rows.append(dict(id=chave, tipo=tipo, titulo=titulo, detalhe=detalhe or f'Fatura #{e.id_documento}',
                              faturaId=e.id_documento, criadaEm=h['data'], lida=chave in leituras))
+        for row in rows[inicio:]:
+            row["id_prefixo"] = e.id_prefixo_contexto
     return sorted(rows, key=lambda row: row['criadaEm'], reverse=True)
 
 
@@ -70,13 +76,14 @@ def listar(session=Depends(get_db), contexto=Depends(get_contexto_operacional)):
 
 
 def marcar(session, contexto, ids):
-    for id_ in ids:
+    for row in ids:
+        id_, prefix_id = row["id"], row["id_prefixo"]
         try:
             with session.begin_nested():
-                session.add(NotificacaoLida(id_usuario=contexto.id_usuario, id_prefixo=contexto.id_prefixo, evento=id_))
+                session.add(NotificacaoLida(id_usuario=contexto.id_usuario, id_prefixo=prefix_id, evento=id_))
                 session.flush()
         except IntegrityError:
-            if session.get(NotificacaoLida, (contexto.id_usuario, contexto.id_prefixo, id_)) is None:
+            if session.get(NotificacaoLida, (contexto.id_usuario, prefix_id, id_)) is None:
                 raise
     session.commit()
 
@@ -87,9 +94,9 @@ def marcar_uma(id_: str, session=Depends(get_db), contexto=Depends(get_contexto_
     if row is None:
         raise HTTPException(404, 'Notificação não encontrada')
     if not row['lida']:
-        marcar(session, contexto, [id_])
+        marcar(session, contexto, [row])
 
 
 @router.post('/marcar-lidas', status_code=204)
 def marcar_todas(session=Depends(get_db), contexto=Depends(get_contexto_operacional)):
-    marcar(session, contexto, [row['id'] for row in notificacoes(session, contexto) if not row['lida']])
+    marcar(session, contexto, [row for row in notificacoes(session, contexto) if not row['lida']])

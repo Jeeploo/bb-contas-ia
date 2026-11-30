@@ -8,7 +8,7 @@ import { api } from '../api';
 import { useResource, money } from '../components/ui';
 import { StatusBadge, getStatusFatura, type StatusFatura } from '../components/faturas/StatusFatura';
 import { Vencimento, codigoFatura, dataVencimento } from '../components/faturas/Vencimento';
-import { BarraFiltros, PERIODOS, anoAtual, noPeriodoEAno, opcoesAno, type Periodo } from '../components/filtros/BarraFiltros';
+import { BarraFiltros, PERIODOS, noPeriodoEAno, opcoesAno, type Periodo } from '../components/filtros/BarraFiltros';
 import { FiltroSelect, type OpcaoFiltro } from '../components/payment/FiltroSelect';
 import { TipoFatura } from '../components/payment/CheckerQueue';
 import './faturas.css';
@@ -25,13 +25,13 @@ const STATUS: OpcaoFiltro<FiltroStatus>[] = [
 ];
 const PRIORIDADE: Record<StatusFatura['id'], number> = { revisao_necessaria: 0, em_processamento: 1, desconhecido: 2, validada: 3 };
 
-const tipoLabel = (tipo: string) => tipo === 'agua' ? 'Água' : 'Energia';
+const tipoLabel = (tipo: string) => tipo === 'agua' ? 'Água' : tipo === 'energia' ? 'Energia' : 'Não identificado';
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** Filtros iniciais; a busca do topo (?busca=) procura em todo o período. */
 const filtrosIniciais = (busca: string): Filtros => busca
   ? { periodo: 'todos', ano: 'todos', status: 'todos', busca }
-  : { periodo: '30d', ano: anoAtual(), status: 'todos', busca: '' };
+  : { periodo: 'todos', ano: 'todos', status: 'todos', busca: '' };
 
 export function InvoiceHistory() {
   const r = useResource(api.faturas);

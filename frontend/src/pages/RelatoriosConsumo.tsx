@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Droplet, Leaf, Zap } from 'lucide-react';
-import { BotaoFiltrar, CampoPeriodo, CamposLocal, PainelFiltros, usePainelFiltros } from '../components/relatorios/PainelFiltros';
+import { BotaoFiltrar, CampoPeriodo, CamposFatura, CamposLocal, PainelFiltros, usePainelFiltros } from '../components/relatorios/PainelFiltros';
 import { SearchSelect } from '../components/relatorios/SearchSelect';
 import { ConsumoTabela, UNIDADE, formatarConsumo } from '../components/relatorios/ConsumoTabela';
 import {
@@ -9,7 +9,7 @@ import {
   type FiltrosConsumo, type OpcoesConsumo, type RelatorioConsumo, type TipoConsumo,
 } from '../services/consumoService';
 import {
-  PERIODO_PADRAO, mesmoPeriodo, normalizarLocal, periodoInicial, periodoParaTexto, periodoValido, textoParaPeriodo, type Periodo,
+  PERIODO_PADRAO, mesmoPeriodo, normalizarLocal, urlExportacao, periodoMensal, periodoParaTexto, periodoValido, textoParaPeriodo, type Periodo,
 } from '../services/relatoriosService';
 import './relatorios.css';
 import './relatoriosConsumo.css';
@@ -25,7 +25,7 @@ const TIPO_PADRAO: TipoConsumo = 'agua';
 type Rascunho = FiltrosConsumo & { tipo: TipoConsumo };
 const PADRAO: Rascunho = {
   tipo: TIPO_PADRAO, periodo: PERIODO_PADRAO,
-  regiao: '', estado: '', cidade: '', agencia: '', superintendencia: '', diretoria: '',
+  regiao: '', estado: '', cidade: '', agencia: '', concessionaria: '', situacao: '', superintendencia: '', diretoria: '',
 };
 
 // Chaves curtas na URL para Superintendência e Diretoria.
@@ -40,11 +40,13 @@ function lerUrl(params: URLSearchParams, opcoes: OpcoesConsumo | null): Rascunho
   const dir = params.get(URL_CHAVE.diretoria) ?? '';
   return normalizarLocal({
     tipo,
-    periodo: per && periodoValido(per, opcoes) ? per : periodoInicial(opcoes),
+    periodo: per && periodoValido(per, opcoes) ? per : PERIODO_PADRAO,
     regiao: params.get('regiao') ?? '',
     estado: params.get('estado') ?? '',
     cidade: params.get('cidade') ?? '',
     agencia: params.get('agencia') ?? '',
+    concessionaria: opcoes.concessionarias.find(nome => nome === params.get('concessionaria')) ?? '',
+    situacao: ['validada', 'em_processamento', 'revisao_necessaria'].find(valor => valor === params.get('situacao')) ?? '',
     superintendencia: opcoes.superintendencias.some((s) => s.pfx === sup) ? sup : '',
     diretoria: opcoes.diretorias.some((d) => d.pfx === dir) ? dir : '',
   }, opcoes);
@@ -54,7 +56,7 @@ function escreverUrl(r: Rascunho, padrao: Periodo): URLSearchParams {
   const p = new URLSearchParams();
   if (r.tipo !== TIPO_PADRAO) p.set('tipo', r.tipo);
   if (!mesmoPeriodo(r.periodo, padrao)) p.set('periodo', periodoParaTexto(r.periodo));
-  (['regiao', 'estado', 'cidade', 'agencia'] as const).forEach((k) => { if (r[k]) p.set(k, r[k]); });
+  (['regiao', 'estado', 'cidade', 'agencia', 'concessionaria', 'situacao'] as const).forEach((k) => { if (r[k]) p.set(k, r[k]); });
   if (r.superintendencia) p.set(URL_CHAVE.superintendencia, r.superintendencia);
   if (r.diretoria) p.set(URL_CHAVE.diretoria, r.diretoria);
   return p;
@@ -62,7 +64,7 @@ function escreverUrl(r: Rascunho, padrao: Periodo): URLSearchParams {
 
 const contarAtivos = (r: Rascunho, padrao: Periodo) => [
   r.tipo !== TIPO_PADRAO, !mesmoPeriodo(r.periodo, padrao),
-  r.regiao, r.estado, r.cidade, r.agencia, r.superintendencia, r.diretoria,
+  r.regiao, r.estado, r.cidade, r.agencia, r.concessionaria, r.situacao, r.superintendencia, r.diretoria,
 ].filter(Boolean).length;
 
 export function RelatoriosConsumo() {
@@ -83,7 +85,7 @@ export function RelatoriosConsumo() {
 
   const aplicado = useMemo(() => lerUrl(params, opcoes), [params, opcoes]);
   const painel = usePainelFiltros<Rascunho>(aplicado);
-  const padrao = opcoes ? periodoInicial(opcoes) : PERIODO_PADRAO;
+  const padrao = PERIODO_PADRAO;
 
   // O tipo de consumo só troca a coluna exibida: não precisa buscar de novo.
   const { tipo, ...filtros } = aplicado;
@@ -112,9 +114,12 @@ export function RelatoriosConsumo() {
       <div className="page-title payment-title">
         <div>
           <h1><Leaf className="rel-title-icon rc-leaf" aria-hidden="true" />Relatórios de Consumo e Sustentabilidade</h1>
-          <p>Acompanhe o consumo de água e energia da sua agência. Só entram faturas autorizadas pelo Checker.</p>
+          <p>Acompanhe o consumo de água e energia da operação. Só entram faturas autorizadas pelo Checker.</p>
         </div>
-        <BotaoFiltrar painel={painel} ativos={contarAtivos(aplicado, padrao)} disabled={!opcoes} />
+        <div className="actions">
+          {opcoes && <a className="button" href={urlExportacao({ ...filtros, conta: tipo }, true)}>Exportar CSV</a>}
+          <BotaoFiltrar painel={painel} ativos={contarAtivos(aplicado, padrao)} disabled={!opcoes} />
+        </div>
       </div>
       <Link to="/relatorios" className="rc-back">← Voltar para Relatórios</Link>
 
@@ -131,7 +136,8 @@ export function RelatoriosConsumo() {
               {TIPOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.nome}</option>)}
             </select>
           </label>
-          <CampoPeriodo periodo={draft.periodo} opcoes={opcoes} mesPadrao={periodoInicial(opcoes).mes} onChange={(periodo) => set({ periodo })} />
+          <CamposFatura concessionarias={opcoes.concessionarias} {...draft} onChange={set} />
+          <CampoPeriodo periodo={draft.periodo} opcoes={opcoes} mesPadrao={periodoMensal(opcoes).mes} onChange={(periodo) => set({ periodo })} />
           <CamposLocal opcoes={opcoes} valores={draft} onChange={set} />
           <SearchSelect
             label="Superintendência" todosLabel="Todas as superintendências" value={draft.superintendencia}

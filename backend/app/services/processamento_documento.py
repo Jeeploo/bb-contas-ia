@@ -53,8 +53,10 @@ class ProcessamentoDocumentoService:
             if contexto is not None:
                 from app.services.contexto_operacional import ContextoOperacionalService
                 from app.services.exceptions import ContextoOperacionalError
-                prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
-                if prefix.id_prefixo != ContaConsumoRepository(self.session).get_by_id(account_id).id_prefixo:
+                account = ContaConsumoRepository(self.session).get_by_id(account_id)
+                prefix = ContextoOperacionalService(self.session).resolver(
+                    contexto.id_usuario, contexto.id_prefixo or account.id_prefixo)
+                if prefix.id_prefixo != account.id_prefixo:
                     raise ContextoOperacionalError("Prefixo não corresponde à conta")
             storage = self.storage if self.storage is not None else get_document_storage()
             key = storage.save(source, filename, content_type)
@@ -82,14 +84,15 @@ class ProcessamentoDocumentoService:
         from app.services.exceptions import ContextoOperacionalError
         if contexto is None:
             raise ContextoOperacionalError("Upload exige contexto de usuário")
-        prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
+        prefix = (ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
+                  if contexto.id_prefixo is not None else None)
         key = None
         try:
             storage = self.storage if self.storage is not None else get_document_storage()
             key = storage.save(source, filename, content_type)
             document = Documento(tipo_documento="fatura", formato=filename.rsplit(".", 1)[-1].lower(),
                 origem="upload", data_recebimento=datetime.now(timezone.utc).replace(tzinfo=None),
-                caminho_arquivo=key, id_prefixo_contexto=prefix.id_prefixo,
+                caminho_arquivo=key, id_prefixo_contexto=prefix.id_prefixo if prefix else None,
                 id_usuario_contexto=contexto.id_usuario)
             document.storage_provider = storage.provider
             document.storage_key = key
@@ -124,8 +127,8 @@ class ProcessamentoDocumentoService:
             if contexto is not None:
                 from app.services.contexto_operacional import ContextoOperacionalService
                 from app.services.exceptions import ContextoOperacionalError
-                prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
-                if prefix.id_prefixo != (document.conta.id_prefixo if document.conta else document.id_prefixo_contexto):
+                prefix = ContextoOperacionalService(self.session).para_documento(contexto, document)
+                if prefix is None:
                     raise ContextoOperacionalError("Prefixo não corresponde à conta")
             if document.conta is None:
                 from app.services.exceptions import ContextoOperacionalError

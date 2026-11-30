@@ -1,3 +1,4 @@
+import { apiBase } from '../api/config';
 import { request } from "../api/client";
 
 interface Regiao { id: string; nome: string }
@@ -7,7 +8,7 @@ interface Agencia extends Regiao { cidade: string }
 interface Mes { id: string; curto: string; longo: string }
 
 export const MES_PADRAO = new Date().toISOString().slice(0, 7);
-export const periodoInicial = (opcoes: OpcoesPeriodo): Extract<Periodo, { tipo: 'mes' }> =>
+export const periodoMensal = (opcoes: OpcoesPeriodo): Extract<Periodo, { tipo: 'mes' }> =>
   ({ tipo: 'mes', mes: opcoes.meses.at(-1)?.id ?? MES_PADRAO });
 
 export type TipoConta = '' | 'energia' | 'agua';
@@ -15,11 +16,17 @@ export type TipoConta = '' | 'energia' | 'agua';
 /** Período codificado em texto (vai para a URL):
  *  "2026-10" = mês • "2026" = ano • "2026-03-01_2026-08-31" = intervalo. */
 export type Periodo =
+  | { tipo: 'todos' }
   | { tipo: 'mes'; mes: string }
   | { tipo: 'ano'; ano: string }
   | { tipo: 'intervalo'; de: string; ate: string };
 
-export interface FiltrosFinanceiros {
+export interface FiltrosFatura {
+  concessionaria: string;
+  situacao: string;
+}
+
+export interface FiltrosFinanceiros extends FiltrosFatura {
   periodo: Periodo;
   regiao: string;
   estado: string;
@@ -31,6 +38,7 @@ export interface FiltrosFinanceiros {
 /** Opções de período (compartilhadas pelas páginas de Relatórios). */
 export interface OpcoesPeriodo {
   meses: Mes[];
+  concessionarias: string[];
   anos: string[];
   /** Limites para o intervalo personalizado (AAAA-MM-DD). */
   dataMin: string;
@@ -88,18 +96,20 @@ export interface RelatorioFinanceiro {
 
 // ---------------------------------------------------------------- Período
 
-export const PERIODO_PADRAO: Periodo = { tipo: 'mes', mes: MES_PADRAO };
+export const PERIODO_PADRAO: Periodo = { tipo: 'todos' };
 
 export const FILTROS_PADRAO: FiltrosFinanceiros = {
-  periodo: PERIODO_PADRAO, regiao: '', estado: '', cidade: '', agencia: '', conta: '',
+  periodo: PERIODO_PADRAO, regiao: '', estado: '', cidade: '', agencia: '', conta: '', concessionaria: '', situacao: '',
 };
 
 export function periodoParaTexto(p: Periodo): string {
+  if (p.tipo === 'todos') return 'todos';
   return p.tipo === 'mes' ? p.mes : p.tipo === 'ano' ? p.ano : `${p.de}_${p.ate}`;
 }
 
 export function textoParaPeriodo(s: string | null): Periodo | null {
   if (!s) return null;
+  if (s === 'todos') return PERIODO_PADRAO;
   if (/^\d{4}-\d{2}$/.test(s)) return { tipo: 'mes', mes: s };
   if (/^\d{4}$/.test(s)) return { tipo: 'ano', ano: s };
   const m = /^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$/.exec(s);
@@ -110,6 +120,7 @@ export const mesmoPeriodo = (a: Periodo, b: Periodo) => periodoParaTexto(a) === 
 
 /** Período válido para as opções disponíveis? (mês existente, ano existente, intervalo dentro dos limites e em ordem) */
 export function periodoValido(p: Periodo, o: OpcoesPeriodo): boolean {
+  if (p.tipo === 'todos') return true;
   if (p.tipo === 'mes') return o.meses.some((m) => m.id === p.mes);
   if (p.tipo === 'ano') return o.anos.includes(p.ano);
   return !!p.de && !!p.ate && p.de <= p.ate && p.de >= o.dataMin && p.ate <= o.dataMax;
@@ -146,13 +157,29 @@ export async function getOpcoesFiltroFinanceiro(): Promise<OpcoesFiltroFinanceir
   return request<OpcoesFiltroFinanceiro>('/relatorios/financeiros/filtros');
 }
 
-export async function getRelatorioFinanceiro(filtros: FiltrosFinanceiros): Promise<RelatorioFinanceiro> {
+type ConsultaRelatorio = Omit<FiltrosFinanceiros, 'conta'> & {
+  conta?: TipoConta;
+  superintendencia?: string;
+  diretoria?: string;
+};
+
+function consultaRelatorio(filtros: ConsultaRelatorio) {
   const p = new URLSearchParams();
   const per = filtros.periodo;
   p.set('periodo_tipo', per.tipo);
   if (per.tipo === 'mes') p.set('mes', per.mes);
   if (per.tipo === 'ano') p.set('ano', per.ano);
   if (per.tipo === 'intervalo') { p.set('data_inicio', per.de); p.set('data_fim', per.ate); }
-  (['regiao', 'estado', 'cidade', 'agencia', 'conta'] as const).forEach((k) => { if (filtros[k]) p.set(k, filtros[k]); });
-  return request<RelatorioFinanceiro>('/relatorios/financeiros?' + p.toString());
+  (['regiao', 'estado', 'cidade', 'agencia', 'conta', 'concessionaria', 'situacao', 'superintendencia', 'diretoria'] as const).forEach((k) => { if (filtros[k]) p.set(k, filtros[k]); });
+  return p.toString();
 }
+
+export const urlRelatorioConsumo = (filtros: ConsultaRelatorio) => '/relatorios/consumo?' + consultaRelatorio(filtros);
+export function urlExportacao(filtros: ConsultaRelatorio, somenteConsumo = false) {
+  const params = new URLSearchParams(consultaRelatorio(filtros));
+  if (somenteConsumo) params.set('somente_consumo', 'true');
+  return apiBase(import.meta.env.VITE_API_URL) + '/relatorios/exportacao?' + params;
+}
+
+export const getRelatorioFinanceiro = (filtros: FiltrosFinanceiros) =>
+  request<RelatorioFinanceiro>('/relatorios/financeiros?' + consultaRelatorio(filtros));

@@ -5,7 +5,6 @@ import { AuthContext } from './AuthContext';
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [loading, setLoading] = useState(true);
-  const [changingPrefix, setChangingPrefix] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
@@ -25,10 +24,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     catch (e) { if (!(e instanceof ApiError && e.status === 401)) throw e; }
     setSession(null); setError('');
   }
-  async function selectPrefix(id: number) {
-    setChangingPrefix(true);
-    try { setSession(await request<AuthSession>('/auth/prefixo', {method:'PATCH',body:JSON.stringify({id_prefixo:id})})); }
-    finally { setChangingPrefix(false); }
-  }
-  return <AuthContext.Provider value={{session,loading,changingPrefix,error,login,logout,selectPrefix}}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{session,loading,error,login,logout}}>{children}</AuthContext.Provider>;
 }

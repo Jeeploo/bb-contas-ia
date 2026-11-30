@@ -10,7 +10,7 @@ import { FilterPanel, type Rascunho, type Secao } from '../components/relatorios
 import { BotaoFiltrar, usePainelFiltros } from '../components/relatorios/PainelFiltros';
 import {
   FILTROS_PADRAO, getOpcoesFiltroFinanceiro, getRelatorioFinanceiro, mesmoPeriodo, normalizarLocal,
-  periodoInicial, periodoParaTexto, periodoValido, textoParaPeriodo,
+  urlExportacao, periodoParaTexto, periodoValido, textoParaPeriodo,
   type FiltrosFinanceiros, type OpcoesFiltroFinanceiro, type Periodo, type RelatorioFinanceiro, type TipoConta,
 } from '../services/relatoriosService';
 import { brl, inteiro } from '../components/relatorios/format';
@@ -39,11 +39,13 @@ function lerUrl(params: URLSearchParams, opcoes: OpcoesFiltroFinanceiro | null):
   const conta = params.get('conta');
   return normalizarLocal({
     secao,
-    periodo: periodoUrl && periodoValido(periodoUrl, opcoes) ? periodoUrl : periodoInicial(opcoes),
+    periodo: periodoUrl && periodoValido(periodoUrl, opcoes) ? periodoUrl : FILTROS_PADRAO.periodo,
     regiao: params.get('regiao') ?? '',
     estado: params.get('estado') ?? '',
     cidade: params.get('cidade') ?? '',
     agencia: params.get('agencia') ?? '',
+    concessionaria: opcoes.concessionarias.find(nome => nome === params.get('concessionaria')) ?? '',
+    situacao: ['validada', 'em_processamento', 'revisao_necessaria'].find(valor => valor === params.get('situacao')) ?? '',
     conta: (conta === 'energia' || conta === 'agua' ? conta : '') as TipoConta,
   }, opcoes);
 }
@@ -53,7 +55,7 @@ function escreverUrl(r: Rascunho, padrao: Periodo): URLSearchParams {
   const p = new URLSearchParams();
   if (r.secao !== SECAO_PADRAO) p.set('secao', r.secao);
   if (!mesmoPeriodo(r.periodo, padrao)) p.set('periodo', periodoParaTexto(r.periodo));
-  (['regiao', 'estado', 'cidade', 'agencia', 'conta'] as const).forEach((k) => { if (r[k]) p.set(k, r[k]); });
+  (['regiao', 'estado', 'cidade', 'agencia', 'conta', 'concessionaria', 'situacao'] as const).forEach((k) => { if (r[k]) p.set(k, r[k]); });
   return p;
 }
 
@@ -61,7 +63,7 @@ function contarAtivos(r: Rascunho, padrao: Periodo) {
   return [
     r.secao !== SECAO_PADRAO,
     !mesmoPeriodo(r.periodo, padrao),
-    r.regiao, r.estado, r.cidade, r.agencia, r.conta,
+    r.regiao, r.estado, r.cidade, r.agencia, r.concessionaria, r.situacao, r.conta,
   ].filter(Boolean).length;
 }
 
@@ -82,7 +84,7 @@ export function RelatoriosFinanceiros() {
   }, [tentativa]);
 
   const aplicado = useMemo(() => lerUrl(params, opcoes), [params, opcoes]);
-  const padrao = opcoes ? periodoInicial(opcoes) : FILTROS_PADRAO.periodo;
+  const padrao = FILTROS_PADRAO.periodo;
   const ativos = contarAtivos(aplicado, padrao);
   // Painel "Filtrar": rascunho só vira filtro aplicado em "Aplicar filtros".
   const painel = usePainelFiltros<Rascunho>(aplicado);
@@ -122,7 +124,10 @@ export function RelatoriosFinanceiros() {
           <h1><BarChart3 className="rel-title-icon" aria-hidden="true" />Relatórios Financeiros e Operacionais</h1>
           <p>Acompanhe os gastos, as faturas e a eficiência do processo.</p>
         </div>
-        <BotaoFiltrar painel={painel} ativos={ativos} disabled={!opcoes} />
+        <div className="actions">
+          {opcoes && <a className="button" href={urlExportacao(filtros)}>Exportar CSV</a>}
+          <BotaoFiltrar painel={painel} ativos={ativos} disabled={!opcoes} />
+        </div>
       </div>
 
       {opcoes && (

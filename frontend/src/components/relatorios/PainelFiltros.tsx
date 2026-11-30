@@ -117,6 +117,7 @@ export function PainelFiltros<T>({ painel, podeAplicar, onApply, onClear, childr
 // ------------------------------------------------------------ Campos
 
 const MODOS: { tipo: Periodo['tipo']; label: string }[] = [
+  { tipo: 'todos', label: 'Todos' },
   { tipo: 'mes', label: 'Mês' },
   { tipo: 'ano', label: 'Ano' },
   { tipo: 'intervalo', label: 'Intervalo' },
@@ -132,6 +133,7 @@ export function CampoPeriodo({ periodo: p, opcoes, mesPadrao, onChange }: {
   const trocarModo = (tipo: Periodo['tipo']) => {
     if (tipo === p.tipo) return;
     const mesBase = p.tipo === 'mes' ? p.mes : mesPadrao;
+    if (tipo === 'todos') onChange({ tipo });
     if (tipo === 'mes') onChange({ tipo: 'mes', mes: mesBase });
     if (tipo === 'ano') onChange({ tipo: 'ano', ano: mesBase.slice(0, 4) });
     if (tipo === 'intervalo') onChange({ tipo: 'intervalo', de: `${mesBase}-01`, ate: opcoes.dataMax });
@@ -209,4 +211,28 @@ export function CamposLocal({ opcoes, valores: v, onChange }: {
       />
     </>
   );
+}
+
+export function CamposFatura({ concessionarias, concessionaria, situacao, onChange }: {
+  concessionarias: string[];
+  concessionaria: string;
+  situacao: string;
+  onChange: (f: { concessionaria?: string; situacao?: string }) => void;
+}) {
+  return <>
+    <label className="rf-field">Concessionária
+      <select value={concessionaria} onChange={e => onChange({ concessionaria: e.target.value })}>
+        <option value="">Todas</option>
+        {concessionarias.map(nome => <option key={nome}>{nome}</option>)}
+      </select>
+    </label>
+    <label className="rf-field">Situação
+      <select value={situacao} onChange={e => onChange({ situacao: e.target.value })}>
+        <option value="">Todas</option>
+        <option value="validada">Validada</option>
+        <option value="em_processamento">Em processamento</option>
+        <option value="revisao_necessaria">Revisão necessária</option>
+      </select>
+    </label>
+  </>;
 }

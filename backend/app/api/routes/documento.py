@@ -1,5 +1,5 @@
 from typing import Literal
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, UploadFile, status
@@ -10,7 +10,7 @@ from app.api.dependencies import get_db, get_contexto_operacional
 from app.schemas.leitura_inteligente import ProcessamentoInteligenteRead, TentativasLeituraRead
 from app.schemas.processamento_documento import ProcessamentoDocumentoRead
 from app.services.processamento_documento import ProcessamentoDocumentoService
-from app.schemas.documento import DocumentoCreate, DocumentoRead, DocumentoUpdate
+from app.schemas.documento import DocumentoCreate, DocumentoJornadaRead, DocumentoRead, DocumentoUpdate
 from app.services.documento import DocumentoService
 
 
@@ -34,7 +34,7 @@ def list_entities(
     return DocumentoService(session).list(offset=offset, limit=limit)
 
 
-@router.post("/upload", response_model=DocumentoRead, status_code=201)
+@router.post("/upload", response_model=DocumentoJornadaRead, status_code=201)
 def upload_inicial(session: DatabaseSession, file: UploadFile, contexto=Depends(get_contexto_operacional)):
     return ProcessamentoDocumentoService(session).upload_inicial(
         file.file, file.filename or "", file.content_type or "", contexto)
@@ -43,7 +43,7 @@ def upload_inicial(session: DatabaseSession, file: UploadFile, contexto=Depends(
 class JornadaRead(BaseModel):
     prefixo: str = ""
     maker: str = ""
-    documento: DocumentoRead | None
+    documento: DocumentoJornadaRead | None
     processamento: ProcessamentoInteligenteRead | None
     calculo: dict | None
 
@@ -57,13 +57,14 @@ class DecisaoChecker(BaseModel):
 class ConfirmacaoJornada(BaseModel):
     valores: dict[str, str] = {}
     enviar: bool = True
+    id_prefixo: int | None = Field(default=None, gt=0)
 
 
 @router.post('/{id_documento}/confirmar-jornada', response_model=JornadaRead)
 def confirmar_jornada(id_documento: int, data: ConfirmacaoJornada, session: DatabaseSession,
                       contexto=Depends(get_contexto_operacional)):
     from app.services.jornada_demo import JornadaDemoService
-    return JornadaDemoService(session).confirmar(id_documento, contexto, data.valores, data.enviar)
+    return JornadaDemoService(session).confirmar(id_documento, contexto, data.valores, data.enviar, prefix_id=data.id_prefixo)
 
 
 @router.get('/jornada/atual', response_model=JornadaRead)
@@ -153,11 +154,6 @@ def processar_inteligente(id_documento: int, session: DatabaseSession,
 @router.get("/{id_documento}/leituras-ia", response_model=TentativasLeituraRead)
 def tentativas_ia(id_documento: int, session: DatabaseSession, contexto=Depends(get_contexto_operacional)):
     from app.services.contexto_operacional import ContextoOperacionalService
-    from app.services.exceptions import ContextoOperacionalError
     document = DocumentoService(session).get_by_id(id_documento)
-    if contexto is None:
-        raise ContextoOperacionalError('Consulta exige contexto de usuário')
-    prefix = ContextoOperacionalService(session).resolver(contexto.id_usuario, contexto.id_prefixo)
-    if prefix.id_prefixo != (document.conta.id_prefixo if document.conta else document.id_prefixo_contexto):
-        raise ContextoOperacionalError('Prefixo não autorizado para a conta')
+    ContextoOperacionalService(session).para_documento(contexto, document)
     return {'tentativas': document.historico_leitura_ia}

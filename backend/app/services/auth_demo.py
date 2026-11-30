@@ -6,16 +6,24 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from sqlalchemy import select
 from app.core.config import settings
-from app.models import Usuario, UsuarioPrefixo
+from app.models import Usuario
 from app.models.auth_demo import CredencialDemo, SessaoDemo
 from app.services.contexto_operacional import ContextoOperacionalService
 
 COOKIE = 'bb_demo_session'
 
 
-def is_checker(user):
+def funcoes_operacionais(user):
     funcao = user.funcao.casefold()
-    return 'checker' in funcao.split() or funcao == 'limite-baixo'
+    return {'checker'} if funcao == 'limite-baixo' else set(funcao.split()) & {'maker', 'checker'}
+
+
+def is_checker(user):
+    return 'checker' in funcoes_operacionais(user)
+
+
+def is_maker(user):
+    return 'maker' in funcoes_operacionais(user)
 
 
 def now():
@@ -53,17 +61,9 @@ def authenticate(session, matricula, senha, fator):
     factor_ok = verify_secret(fator, credential.fator_hash if credential else DUMMY_HASH)
     if not (user and user.situacao == 'ativo' and credential and password_ok and factor_ok):
         raise HTTPException(401, 'Matrícula, senha ou código DEMO inválidos.')
-    prefixes = ContextoOperacionalService(session).ativos(user.id_usuario)
-    if not prefixes:
-        raise HTTPException(403, 'Usuário sem prefixo ativo autorizado.')
-    principal = session.scalar(select(UsuarioPrefixo.id_prefixo).where(
-        UsuarioPrefixo.id_usuario == user.id_usuario, UsuarioPrefixo.ativo.is_(True),
-        UsuarioPrefixo.principal.is_(True)))
-    prefix_ids = {p.id_prefixo for p in prefixes}
-    selected = prefixes[0].id_prefixo if len(prefixes) == 1 else principal if principal in prefix_ids else None
     token = secrets.token_urlsafe(32)
     auth = SessaoDemo(token_hash=token_hash(token), id_usuario=user.id_usuario,
-        id_prefixo=selected, expira_em=now() + timedelta(seconds=settings.session_ttl))
+        expira_em=now() + timedelta(seconds=settings.session_ttl))
     session.add(auth)
     session.commit()
     return token, auth, user
@@ -71,15 +71,7 @@ def authenticate(session, matricula, senha, fator):
 
 def session_view(session, auth, user):
     prefixes = ContextoOperacionalService(session).ativos(user.id_usuario)
-    ids = {p.id_prefixo for p in prefixes}
-    selected = auth.id_prefixo if auth.id_prefixo in ids else None
-    if len(prefixes) == 1:
-        selected = prefixes[0].id_prefixo
-    principal = session.scalar(select(UsuarioPrefixo.id_prefixo).where(
-        UsuarioPrefixo.id_usuario == user.id_usuario, UsuarioPrefixo.ativo.is_(True),
-        UsuarioPrefixo.principal.is_(True)))
     return dict(usuario=dict(id_usuario=user.id_usuario, matricula=user.matricula,
-        nome=user.nome, cargo=user.cargo, funcao=user.funcao), prefixos=[dict(id_prefixo=p.id_prefixo,
+        nome=user.nome, cargo=user.cargo, funcao=user.funcao, permissoes=sorted(funcoes_operacionais(user))), prefixos=[dict(id_prefixo=p.id_prefixo,
         codigo_prefixo=p.codigo_prefixo, nome=p.nome) for p in prefixes],
-        id_prefixo_principal=principal if principal in ids else None,
-        id_prefixo_ativo=selected, expira_em=auth.expira_em)
+        expira_em=auth.expira_em)

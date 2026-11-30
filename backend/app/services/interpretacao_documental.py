@@ -26,13 +26,12 @@ class InterpretacaoDocumentalService:
                 Documento.id_documento == document_id).with_for_update())
             if document is None:
                 raise EntityNotFoundError("Documento", document_id)
-            prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
-            if prefix.id_prefixo != (document.conta.id_prefixo if document.conta else document.id_prefixo_contexto):
-                raise ContextoOperacionalError("Prefixo selecionado diferente do prefixo da conta")
+            prefix = ContextoOperacionalService(self.session).para_documento(contexto, document)
+            prefix_id = prefix.id_prefixo if prefix else None
             extraction = ExtracaoInteligente(id_documento=document_id,
                 data_processamento=datetime.now(timezone.utc).replace(tzinfo=None),
                 situacao_validacao="requer_validacao", id_usuario_contexto=contexto.id_usuario,
-                id_prefixo_contexto=prefix.id_prefixo, metadados_ia=metadados, resposta_original_ia=original)
+                id_prefixo_contexto=prefix_id, metadados_ia=metadados, resposta_original_ia=original)
             self.session.add(extraction)
             for name, value in leitura.dados_canonicos().items():
                 if name in COMPONENTES:

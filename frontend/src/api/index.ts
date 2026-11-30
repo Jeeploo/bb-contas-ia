@@ -4,7 +4,7 @@ import type { ItemRegra, PerfilProcessamento, ItemExtraido, RespostaCalculoConte
 export const api = {
     faturas: () => request<Fatura[]>('/faturas'),
     relatorios: (params: string) => request<Relatorio>('/relatorios/resumo?' + params),
-    confirmarJornada: (id: number, valores: Record<string, string>, enviar: boolean) => request<JornadaPersistida>(`/documentos/${id}/confirmar-jornada`, {method:'POST', body:JSON.stringify({valores, enviar})}),
+    confirmarJornada: (id: number, valores: Record<string, string>, enviar: boolean, id_prefixo?: number) => request<JornadaPersistida>(`/documentos/${id}/confirmar-jornada`, {method:'POST', body:JSON.stringify({valores, enviar, id_prefixo})}),
     jornadaDocumento: (id: number) => request<JornadaPersistida>(`/documentos/${id}/jornada`),
     retomarJornada: () => request<JornadaPersistida>('/documentos/jornada/atual'),
     novaFatura: (id: number) => request<void>(`/documentos/${id}/nova-fatura`, {method:'POST'}),
@@ -40,7 +40,7 @@ export const api = {
 };
 
 export interface Fatura {
-    id_fatura: number;
+    id_fatura: number | string;
     tipo: 'agua' | 'energia';
     competencia: string;
     prefixo: string;

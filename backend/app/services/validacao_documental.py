@@ -81,6 +81,26 @@ class ValidacaoDocumentalService:
             return result(R.REGIAO_NAO_SUPORTADA, "UF identificada fora do escopo do MVP")
         if id_usuario is None:
             return result(R.EVIDENCIA_INSUFICIENTE, "Contexto de usuário ausente")
+        if id_prefixo is None:
+            from app.services.correspondencia_concessionaria import correspondencias
+            matches, _ = correspondencias(self.session, dados.get("concessionaria"))
+            unidade = str(dados.get("unidade_consumidora") or "").strip()
+            if len(matches) > 1:
+                e["identificacao_prefixo"] = "ambigua"
+                return result(R.EVIDENCIA_INSUFICIENTE, "Concessionária ambígua. Confirme o prefixo no resumo.")
+            if len(matches) == 1 and unidade:
+                unit = self.session.scalar(select(UnidadeConsumidora).where(
+                    UnidadeConsumidora.id_concessionaria == matches[0].id_concessionaria,
+                    UnidadeConsumidora.unidade_consumidora == unidade,
+                    UnidadeConsumidora.ativo.is_(True)))
+                if unit:
+                    status, _, checked = self.avaliar(dados, id_usuario, unit.id_prefixo)
+                    if status == R.VALIDO.value and checked.get("id_unidade_consumidora") == unit.id_unidade_consumidora:
+                        e["id_prefixo_sugerido"] = unit.id_prefixo
+                        e["identificacao_prefixo"] = "exata"
+                        return result(R.EVIDENCIA_INSUFICIENTE, "Confirme o prefixo sugerido antes de enviar.")
+                    return result(R.EVIDENCIA_INSUFICIENTE, "Vínculo cadastral incompatível com os dados da fatura ou com seus prefixos autorizados.")
+            return result(R.EVIDENCIA_INSUFICIENTE, "Prefixo não identificado. Selecione o prefixo no resumo.")
         try:
             prefix = ContextoOperacionalService(self.session).resolver(id_usuario, id_prefixo)
         except (ContextoOperacionalError, EntityNotFoundError) as exc:
@@ -107,6 +127,13 @@ class ValidacaoDocumentalService:
             candidate = self.session.get(Concessionaria, resolucao_manual["id_concessionaria"])
             if candidate and candidate.ativo and resolucao_manual["nome_normalizado"] == normalizar_nome(dados.get("concessionaria")):
                 matches, origem = [candidate], "manual"
+        if len(matches) > 1:
+            prefixos_possiveis = set(self.session.scalars(select(UnidadeConsumidora.id_prefixo).where(
+                UnidadeConsumidora.id_concessionaria.in_(c.id_concessionaria for c in matches),
+                UnidadeConsumidora.unidade_consumidora == str(dados.get("unidade_consumidora") or "").strip(),
+                UnidadeConsumidora.ativo.is_(True))))
+            if prefixos_possiveis and prefix.id_prefixo not in prefixos_possiveis:
+                return result(R.DIVERGENCIA_PREFIXO, "Prefixo incompatível com os vínculos cadastrados para a unidade")
         if len(matches) != 1:
             alerta("CORRESPONDENCIA_CONCESSIONARIA", "Concessionária sem correspondência cadastral.")
             if dados.get("unidade_consumidora"):
@@ -140,11 +167,9 @@ class ValidacaoDocumentalService:
 
     def revalidar(self, extraction, contexto=None):
         if contexto is not None:
-            prefix = ContextoOperacionalService(self.session).resolver(contexto.id_usuario, contexto.id_prefixo)
-            if prefix.id_prefixo != (extraction.documento.conta.id_prefixo if extraction.documento.conta else extraction.documento.id_prefixo_contexto):
-                raise ContextoOperacionalError("Prefixo selecionado diferente do prefixo da conta")
+            prefix = ContextoOperacionalService(self.session).para_documento(contexto, extraction.documento)
             extraction.id_usuario_contexto = contexto.id_usuario
-            extraction.id_prefixo_contexto = prefix.id_prefixo
+            extraction.id_prefixo_contexto = prefix.id_prefixo if prefix else None
         dados = {}
         duplicated = False
         for field in extraction.dados_extraidos:
@@ -199,7 +224,7 @@ def encaminhar_revisao(session, extraction, contexto=None):
     extraction.situacao_validacao = ("revisao_cadastral_pendente"
         if extraction.resultado_validacao_documental != "VALIDO" else "validada")
     extraction.historico_validacao_documental = [*extraction.historico_validacao_documental,
-        dict(evento="ENVIADO_PARA_VALIDACAO", data=datetime.now(timezone.utc).isoformat(),
+        dict(evento="ENVIADO_PARA_VALIDACAO", id_usuario=contexto.id_usuario if contexto else extraction.id_usuario_contexto, data=datetime.now(timezone.utc).isoformat(),
              situacao=extraction.situacao_validacao)]
     session.flush()
     return extraction

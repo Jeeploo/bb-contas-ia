@@ -1,3 +1,4 @@
+from datetime import date
 from app.models.aprovacao import Aprovacao
 from app.repositories.alcada import AlcadaRepository
 from app.repositories.aprovacao import AprovacaoRepository
@@ -32,7 +33,9 @@ class AprovacaoService(BaseService[Aprovacao, AprovacaoCreate, AprovacaoUpdate])
         usuario = UsuarioRepository(self.session).get_by_id(id_usuario) if id_usuario is not None else None
         if usuario is None:
             raise EntityNotFoundError("Usuario", id_usuario)
-        if ordem.id_usuario_criador == usuario.id_usuario:
+        from app.services.jornada_demo import participantes_maker
+        if (ordem.id_usuario_criador == usuario.id_usuario
+                or str(usuario.id_usuario) in participantes_maker(ordem.calculo.conta.documentos)):
             raise SelfApprovalNotAllowedError("O criador não pode decidir sobre a própria ordem")
         if 'auth_scope' in self.session.info and not is_checker(usuario):
             raise ContextoOperacionalError('Operação exclusiva do Checker.')
@@ -43,7 +46,14 @@ class AprovacaoService(BaseService[Aprovacao, AprovacaoCreate, AprovacaoUpdate])
             alcada = AlcadaRepository(self.session).get_by_id(usuario.id_alcada)
             if alcada is None:
                 raise EntityNotFoundError("Alcada", usuario.id_alcada)
-            if alcada.limite_financeiro < ordem.valor_total:
+            if ('auth_scope' in self.session.info and
+                    (alcada.data_inicio_vigencia > date.today()
+                     or alcada.data_fim_vigencia is not None and alcada.data_fim_vigencia < date.today())):
+                raise InsufficientApprovalLimitError("Usuário sem alçada financeira vigente")
+            total = ordem.valor_total
+            if 'auth_scope' in self.session.info:
+                total = max(total, ordem.calculo.valor_calculado)
+            if alcada.limite_financeiro < total:
                 raise InsufficientApprovalLimitError("Alçada financeira inferior ao valor da ordem")
         return decision
 
