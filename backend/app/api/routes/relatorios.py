@@ -113,6 +113,8 @@ def linha(prefix, conta, documento=None, extraction=None):
         valor_calculado=calculated, consumo=fields.get('consumo') or (conta.consumo if conta else None),
         unidade_consumo={'energia': 'kWh', 'agua': 'm³'}.get(category, ''),
         status=ESTADOS_FATURA.get(status, 'em_processamento'),
+        # A devolução do Checker permite correção. A rejeição de ordem é definitiva.
+        status_operacional='rejeitada' if legacy and legacy.decisao == 'rejeitado' else status,
         solicitado_por=documento.usuario_contexto.nome if documento and documento.usuario_contexto else '',
         confirmado_por=final.get('usuario_nome', ''), data_confirmacao=final.get('data'),
         atualizado_em=atualizado,

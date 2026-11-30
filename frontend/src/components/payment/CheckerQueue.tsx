@@ -121,7 +121,7 @@ export function CheckerInvoice({ journey, reload, expanded, onToggle, usuarioId 
       <td className="checker-valor">{money(l.valor)}</td>
       <td><ConferenciaSelo c={conferirValor(result)} /></td>
       <td>{l.maker}</td>
-      <td><Vencimento data={l.vencimento} neutro={status.tone !== 'pending'} limites={LIMITES_CHECKER} /></td>
+      <td><Vencimento data={l.vencimento} status={result.extracao.situacao_validacao} limites={LIMITES_CHECKER} /></td>
       <td className="checker-acao">
         <button type="button" className="primary" aria-expanded={expanded} aria-controls={detalheId} onClick={onToggle}>
           {expanded ? 'Fechar' : status.tone === 'pending' ? 'Analisar' : 'Ver detalhes'}

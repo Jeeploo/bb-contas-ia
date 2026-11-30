@@ -19,12 +19,21 @@ export function dataVencimento(v?: string | null): Date | undefined {
 export type LimitesVencimento = { urgente: number; atencao: number };
 const LIMITES_PADRAO: LimitesVencimento = { urgente: 7, atencao: 15 };
 
-/** Selo "Vence em N dias": vermelho até `urgente` dias (ou vencida), amarelo até `atencao`, verde depois.
- *  neutro: só a data, sem urgência (faturas já decididas). */
-export function Vencimento({ data, neutro = false, limites = LIMITES_PADRAO }: { data?: Date; neutro?: boolean; limites?: LimitesVencimento }) {
+const STATUS_COM_ALERTA = new Set([
+  'pendente', 'em_processamento', 'requer_validacao', 'pronta_checker', 'processamento_concluido',
+  'rejeitada_checker', 'devolvida', 'em_revisao', 'revisao_cadastral_pendente',
+]);
+
+export function DataVencimento({ data }: { data?: Date }) {
   if (!data) return <span className="vencimento-vazio">—</span>;
+  return <span className="vencimento vencimento--neutro"><Calendar size={15} aria-hidden="true" />{data.toLocaleDateString('pt-BR')}</span>;
+}
+
+export function Vencimento({ data, status, limites = LIMITES_PADRAO }: {
+  data?: Date; status: string; limites?: LimitesVencimento;
+}) {
+  if (!data || !STATUS_COM_ALERTA.has(status)) return <DataVencimento data={data} />;
   const dataTexto = data.toLocaleDateString('pt-BR');
-  if (neutro) return <span className="vencimento vencimento--neutro"><Calendar size={15} aria-hidden="true" />{dataTexto}</span>;
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
   const dias = Math.round((data.getTime() - hoje.getTime()) / DIA);

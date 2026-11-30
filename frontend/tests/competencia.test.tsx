@@ -3,6 +3,32 @@ import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { formatCompetenciaDisplay, parseCompetenciaDisplay } from '../src/utils/competencia';
 import { InvoiceSummary } from '../src/components/payment/InvoiceSummary';
+import { Vencimento, dataVencimento } from '../src/components/faturas/Vencimento';
+
+test('faturas pendentes, aguardando conferência e devolvidas exibem alertas de vencimento', () => {
+  const futura = new Date();
+  futura.setHours(0, 0, 0, 0);
+  futura.setDate(futura.getDate() + 3);
+  const passada = new Date(futura);
+  passada.setDate(passada.getDate() - 5);
+
+  for (const status of ['pendente', 'processamento_concluido', 'rejeitada_checker', 'em_revisao']) {
+    const futuro = renderToStaticMarkup(<Vencimento data={futura} status={status} />);
+    const vencido = renderToStaticMarkup(<Vencimento data={passada} status={status} />);
+    assert.match(futuro, /Vence em 3 dias/);
+    assert.match(vencido, /Vencida há 2 dias/);
+  }
+});
+
+test('faturas aprovadas, rejeitadas definitivamente ou canceladas exibem só a data original', () => {
+  for (const status of ['confirmada_checker', 'validada', 'aprovada', 'rejeitada', 'cancelada']) {
+    const data = dataVencimento('2026-10-20');
+    const html = renderToStaticMarkup(<Vencimento data={data} status={status} />);
+    assert.match(html, /vencimento--neutro/);
+    assert.match(html, /20\/10\/2026/);
+    assert.doesNotMatch(html, /Vence em|Vence hoje|Vence amanhã|Vencida há/);
+  }
+});
 
 test('competência canônica e apresentação não alteram o original', () => {
   const original = '2026-09';

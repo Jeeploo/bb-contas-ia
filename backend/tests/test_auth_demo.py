@@ -51,6 +51,36 @@ class DemoAuthTests(ApiTestCase):
     def decision(self, **changes):
         return self.client.post('/api/v1/aprovacoes',json=dict(id_ordem=self.order['id_ordem'],decisao='aprovado',data_hora='2026-11-01T12:00:00',**changes))
 
+    def test_faturas_preservam_vencimento_e_distinguem_estados_definitivos(self):
+        self.assertEqual(self.login('DEMO-checker').status_code, 200)
+        with Session(self.engine) as session:
+            conta = session.get(models.Calculo, self.order['id_calculo']).conta
+            id_fatura = f'conta-{conta.id_conta}'
+            id_conta = conta.id_conta
+
+        def conferir(status):
+            response = self.client.get('/api/v1/faturas')
+            self.assertEqual(response.status_code, 200)
+            fatura = next(f for f in response.json() if f['id_fatura'] == id_fatura)
+            self.assertEqual(fatura['status_operacional'], status)
+            self.assertEqual(fatura['data_vencimento'], '2026-10-20')
+
+        conferir('pendente')
+        with Session(self.engine) as session:
+            session.get(models.ContaConsumo, id_conta).situacao = 'cancelada'
+            session.commit()
+        conferir('cancelada')
+
+        with Session(self.engine) as session:
+            session.get(models.ContaConsumo, id_conta).situacao = 'pendente'
+            session.commit()
+        response = self.client.post('/api/v1/aprovacoes', json={
+            'id_ordem': self.order['id_ordem'], 'decisao': 'rejeitado',
+            'data_hora': '2026-11-01T12:00:00',
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        conferir('rejeitada')
+
     def test_cinco_perfis_com_credenciais_simples(self):
         for i, (matricula, _, _) in enumerate(PROFILES, 1):
             with self.subTest(matricula=matricula):

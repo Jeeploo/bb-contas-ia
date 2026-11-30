@@ -52,6 +52,7 @@ export interface Fatura {
     data_confirmacao: string | null;
     atualizado_em: string;
     status: string;
+    status_operacional: string;
     uf: string;
     data_vencimento: string | null;
 }

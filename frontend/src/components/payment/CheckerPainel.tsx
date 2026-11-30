@@ -9,7 +9,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { ouvirFilaChecker } from '../../utils/checkerEventos';
 import { conferirItens, conferirValor, type ConferenciaValor } from '../../utils/conferencia';
 import { BarraFiltros, PERIODOS, anoAtual, noPeriodoEAno, opcoesAno, type Periodo } from '../filtros/BarraFiltros';
-import { Vencimento, codigoFatura, dataVencimento } from '../faturas/Vencimento';
+import { DataVencimento, codigoFatura, dataVencimento } from '../faturas/Vencimento';
 import { FiltroSelect, type OpcaoFiltro } from './FiltroSelect';
 import { Alert } from './DocumentaryAlerts';
 import { CheckerInvoice, COLUNAS_CHECKER, ConferenciaSelo, StatusIcone, TipoFatura, dataDoServidor, normalizarBusca, resumoLinha, sortCheckerQueue } from './CheckerQueue';
@@ -95,7 +95,7 @@ function LinhaDecidida({ linha: l, expanded, onToggle }: { linha: Linha; expande
       <td className="checker-valor">{l.valor != null && l.valor !== '' ? money(l.valor) : '—'}</td>
       <td><ConferenciaSelo c={l.conferencia} /></td>
       <td>{l.maker}</td>
-      <td><Vencimento data={l.vencimento} neutro /></td>
+      <td><DataVencimento data={l.vencimento} /></td>
       <td className="checker-acao">
         <button type="button" aria-expanded={expanded} aria-controls={id} onClick={onToggle}>{expanded ? 'Fechar' : 'Ver detalhes'}</button>
       </td>

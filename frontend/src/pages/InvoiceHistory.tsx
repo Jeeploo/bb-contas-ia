@@ -95,7 +95,7 @@ export function InvoiceHistory() {
                 <td>{f.valor_calculado === null ? "—" : money(f.valor_calculado)}</td>
                 <td>{f.solicitado_por}</td>
                 <td>{f.confirmado_por}</td>
-                <td><Vencimento data={f.vencimento} /></td>
+                <td><Vencimento data={f.vencimento} status={f.status_operacional} /></td>
               </tr>
             ))}
           </tbody>
