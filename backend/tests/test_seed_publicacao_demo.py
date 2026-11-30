@@ -234,16 +234,20 @@ class SeedTests(unittest.TestCase):
 
         def snapshot(session, model, ids=None):
             query = select(model.__table__)
-            pk = next(iter(model.__table__.primary_key))
-            if ids is not None:
-                query = query.where(pk.in_(ids))
-            return {row[pk]: dict(row) for row in session.execute(query).mappings()}
+            pk = tuple(model.__table__.primary_key)
+            rows = {tuple(row[column] for column in pk): dict(row)
+                    for row in session.execute(query).mappings()}
+            return rows if ids is None else {key: row for key, row in rows.items() if key in ids}
 
         with Session(engine, autoflush=False) as session:
             with session.begin(), patch.object(seed, 'AGENCIAS', agencias_originais), patch.object(seed, 'PERFIS', perfis_originais):
                 files = []
                 self.assertEqual(seed.popular(session, accesses, storage, files), 100)
-                modelos = (Documento, ExtracaoInteligente, Prefixo, CredencialDemo)
+                for user in session.scalars(select(seed.Usuario).filter_by(funcao='checker')):
+                    user.funcao = 'maker checker'
+                session.flush()
+                modelos = (Documento, ExtracaoInteligente, Prefixo, CredencialDemo,
+                           seed.Usuario, seed.UsuarioPrefixo, seed.Alcada)
                 originais = {modelo: snapshot(session, modelo) for modelo in modelos}
                 self.assertEqual(len(originais[Prefixo]), 25)
 
@@ -258,6 +262,8 @@ class SeedTests(unittest.TestCase):
                 for modelo, dados in originais.items():
                     self.assertEqual(snapshot(session, modelo, dados), dados)
                 self.assertEqual(session.scalar(select(func.count()).select_from(Prefixo)), 50)
+                self.assertEqual(session.scalar(select(func.count()).select_from(seed.UsuarioPrefixo)),
+                                 len(originais[seed.UsuarioPrefixo]) + 50)
                 extracoes = session.scalars(select(ExtracaoInteligente)).all()
                 self.assertEqual(len(extracoes), 200)
                 distribuicao = Counter()

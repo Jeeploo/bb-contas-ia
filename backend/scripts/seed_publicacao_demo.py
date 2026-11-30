@@ -32,7 +32,7 @@ from app.models import (
 from app.models.auth_demo import CredencialDemo
 from app.processing.storage import get_document_storage
 from app.schemas.leitura_documental import ContextoDocumental, LeituraDocumental
-from app.services.auth_demo import hash_secret, verify_secret
+from app.services.auth_demo import funcoes_operacionais, hash_secret, verify_secret
 from app.services.exceptions import DocumentStorageError
 from app.services.interpretacao_documental import InterpretacaoDocumentalService
 from app.services.jornada_demo import JornadaDemoService
@@ -125,6 +125,7 @@ REGIOES = {
 TOTAL_FATURAS = 4 * sum(map(len, AGENCIAS.values()))
 LOTE_MAXIMO = 100
 LOTE_PADRAO = 20
+UFS_EXPANSAO = {'AM', 'PA', 'BA', 'PR', 'RS'}
 
 
 def codigos(*ufs):
@@ -169,8 +170,60 @@ def garantir(session, model, chave, **campos):
     return registro
 
 
+def verificar_expansao(session, acessos):
+    """Confere o cadastro existente e retorna os vínculos que podem ser inseridos."""
+    prefixos = {p.codigo_prefixo: p for p in session.scalars(select(Prefixo))}
+    usuarios = {u.matricula: u for u in session.scalars(select(Usuario).where(
+        Usuario.matricula.in_(PERFIS)))}
+    if set(usuarios) != set(PERFIS) or acessos is None:
+        raise ErroSeed('Expansão exige os sete usuários existentes e o arquivo privado de acessos.')
+    novos = set()
+    for matricula, (nome, cargo, funcao, siglas, limite) in PERFIS.items():
+        user = usuarios[matricula]
+        operacionais = funcoes_operacionais(user)
+        esperadas = {funcao}
+        if funcao not in operacionais or not operacionais <= esperadas | (
+                {'maker'} if funcao == 'checker' else set()):
+            raise ErroSeed(f'Funções incompatíveis para {matricula}.')
+        principal = prefixos.get(siglas[0])
+        alcada = user.alcada
+        if (not principal or user.id_prefixo != principal.id_prefixo
+                or (user.nome, user.cargo, user.situacao) != (nome, cargo, 'ativo')
+                or (limite is None and alcada is not None)
+                or (limite is not None and (alcada is None
+                    or alcada.nome_nivel != f'Publicação DEMO {limite}'
+                    or alcada.limite_financeiro != Decimal(limite)
+                    or alcada.data_inicio_vigencia != INICIO
+                    or alcada.data_fim_vigencia is not None))):
+            raise ErroSeed(f'Cadastro ou alçada incompatível para {matricula}.')
+        cred = session.get(CredencialDemo, user.id_usuario)
+        valores = acessos[matricula]
+        if not cred or not (verify_secret(valores['senha'], cred.senha_hash)
+                            and verify_secret(valores['segundo_fator'], cred.fator_hash)):
+            raise ErroSeed(f'Credenciais existentes incompatíveis para {matricula}.')
+        vinculos = {v.id_prefixo: v for v in user.vinculos_prefixos}
+        for i, sigla in enumerate(siglas):
+            prefixo = prefixos.get(sigla)
+            vinculo = vinculos.get(prefixo.id_prefixo) if prefixo else None
+            if vinculo is None and prefixo is None and sigla[:2] in UFS_EXPANSAO:
+                if matricula not in RESPONSAVEIS[sigla[:2]] or i == 0:
+                    raise ErroSeed(f'Vínculo novo não necessário para {matricula}/{sigla}.')
+                novos.add((matricula, sigla))
+            elif vinculo is None or not vinculo.ativo or vinculo.principal != (i == 0):
+                raise ErroSeed(f'Vínculo existente incompatível para {matricula}/{sigla}.')
+    for uf, (maker, checker) in RESPONSAVEIS.items():
+        if (maker == checker or 'maker' not in funcoes_operacionais(usuarios[maker])
+                or 'checker' not in funcoes_operacionais(usuarios[checker])):
+            raise ErroSeed(f'Segregação Maker–Checker inválida para {uf}.')
+    return usuarios, novos
+
+
 def provisionar(session, acessos):
     prefixos, usuarios, concessionarias = {}, {}, {}
+    expansao = session.scalar(select(Usuario.id_usuario).where(
+        Usuario.matricula.in_(PERFIS)).limit(1)) is not None
+    if expansao:
+        usuarios, novos_vinculos = verificar_expansao(session, acessos)
     for uf, agencias in AGENCIAS.items():
         for numero, municipio, ibge, nome in agencias:
             codigo = f'{uf}-{numero}'
@@ -196,6 +249,12 @@ def provisionar(session, acessos):
                      estrategia='VALOR_INTEGRAL' if tipo == 'agua' else 'COEFICIENTE',
                      parametros={} if tipo == 'agua' else {'coeficiente': '1.10'},
                      situacao='ativo', data_inicio_vigencia=INICIO)
+    if expansao:
+        for matricula, sigla in sorted(novos_vinculos):
+            session.add(UsuarioPrefixo(id_usuario=usuarios[matricula].id_usuario,
+                        id_prefixo=prefixos[sigla].id_prefixo, ativo=True, principal=False))
+        session.flush()
+        return prefixos, usuarios, concessionarias
     for matricula, (nome, cargo, funcao, siglas, limite) in PERFIS.items():
         alcada = None
         if limite is not None:
@@ -406,7 +465,11 @@ def executar(sessoes, url, storage, args):
             verificar_banco(session, url.database)
             if args.dry_run:
                 verificar_carga_anterior(session)
-                credenciais(args.arquivo_acessos, criar=False)
+                acessos = credenciais(args.arquivo_acessos, criar=False)
+                if getattr(args, 'validar_expansao', False):
+                    _, vinculos = verificar_expansao(session, acessos)
+                    print(f'Expansão validada: {len(vinculos)} vínculos necessários em '
+                          f'{len({sigla for _, sigla in vinculos})} prefixos novos.')
                 return None
             # A trava serializa o seed até o commit ou rollback, inclusive a criação dos acessos.
             session.execute(text('SELECT pg_advisory_xact_lock(83329501)'))
@@ -438,9 +501,13 @@ def main(argv=None):
     parser.add_argument('--arquivo-acessos', type=Path, required=True)
     parser.add_argument('--confirmar-remoto', metavar='HOST/BANCO')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--validar-expansao', action='store_true',
+                        help='Valida credenciais e vínculos da expansão em transação somente leitura')
     parser.add_argument('--tamanho-lote', type=int, default=LOTE_PADRAO, metavar='N',
                         help=f'Máximo de faturas novas nesta execução (1 a {LOTE_MAXIMO}, padrão {LOTE_PADRAO})')
     args = parser.parse_args(argv)
+    if args.validar_expansao and not args.dry_run:
+        parser.error('--validar-expansao exige --dry-run.')
     if not 1 <= args.tamanho_lote <= LOTE_MAXIMO:
         parser.error(f'--tamanho-lote deve estar entre 1 e {LOTE_MAXIMO}.')
 
