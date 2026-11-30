@@ -121,7 +121,7 @@ Os exemplos oficiais são `backend/.env.example` e `frontend/.env.example`, sem 
 | `R2_REGION` | `auto` por padrão. |
 | `DOCUMENT_MAX_SIZE_BYTES` | Tamanho máximo de upload; padrão `10485760`. |
 | `MAX_OCR_PAGES` | Limite do fluxo OCR; padrão `10`. |
-| `UF_MVP` | UFs documentais separadas por vírgula. Use `PE,DF,MG,GO,SP` no backend da publicação DEMO. Padrão dos demais ambientes: `PE`. |
+| `UF_MVP` | UFs documentais separadas por vírgula. Use `PE,DF,MG,GO,SP,AM,PA,BA,PR,RS` no backend da publicação DEMO. Padrão dos demais ambientes: `PE`. |
 | `DOCUMENT_AI_PROVIDER` | `gemini` ou `openai`; sem fallback automático. |
 | `GEMINI_API_KEY` | Secret apenas no backend quando Gemini for selecionado. |
 | `GEMINI_DOCUMENT_MODEL` | Modelo explícito permitido ao projeto. Exemplo atual: `gemini-2.5-flash-lite`; conferir disponibilidade antes de publicar. |
@@ -181,7 +181,7 @@ O diretório privado precisa existir e ser acessível ao operador. O arquivo é 
 
 ### Seed de publicação no Neon DEMO
 
-Use `seed_publicacao_demo.py` em uma base dedicada `bb_contas_ia_demo`, limpa e migrada até `3e9d7b41c6a2`. A carga inicial cria 25 prefixos, sete funcionários fictícios e 100 faturas aprovadas, com competências de janeiro a dezembro de 2026. A fila inicial do Checker fica vazia. O seed recusa a base com os prefixos da carga de publicação anterior (`REC-DEMO` ou `PAU-DEMO`). Prepare uma base DEMO limpa nesse caso e preserve a anterior para conferência.
+Use `seed_publicacao_demo.py` na base dedicada `bb_contas_ia_demo`, na revisão `3e9d7b41c6a2`. A carga nacional existente de 25 prefixos e 100 faturas recebe mais 25 prefixos e 100 faturas. Em uma base dedicada vazia, os mesmos lotes montam o conjunto completo de 50 prefixos, sete funcionários fictícios e 200 faturas aprovadas, com competências de janeiro a dezembro de 2026. A expansão usa a revisão atual do banco. A fila inicial do Checker fica vazia. O seed recusa a base com os prefixos da carga de publicação anterior (`REC-DEMO` ou `PAU-DEMO`). Prepare uma base DEMO limpa nesse caso e preserve a anterior para conferência.
 
 | UF | Prefixos verificados | Água | Energia | Faturas aprovadas |
 | --- | --- | ---: | ---: | ---: |
@@ -190,7 +190,12 @@ Use `seed_publicacao_demo.py` em uma base dedicada `bb_contas_ia_demo`, limpa e 
 | MG | MG-0033, MG-0098, MG-3139, MG-0104, MG-0372 | 10 | 10 | 20 |
 | GO | GO-1610, GO-0324, GO-1452, GO-0221, GO-0941 | 10 | 10 | 20 |
 | SP | SP-0018, SP-1227, SP-0004, SP-0028, SP-1512 | 10 | 10 | 20 |
-| Total | 25 | 50 | 50 | 100 |
+| AM | AM-0002, AM-0333, AM-0326, AM-0577, AM-0818 | 10 | 10 | 20 |
+| PA | PA-0003, PA-1436, PA-0130, PA-0565, PA-0708 | 10 | 10 | 20 |
+| BA | BA-0006, BA-0041, BA-0188, BA-0019, BA-0069 | 10 | 10 | 20 |
+| PR | PR-0009, PR-0108, PR-0352, PR-0531, PR-0030 | 10 | 10 | 20 |
+| RS | RS-0367, RS-2884, RS-0126, RS-0089, RS-2692 | 10 | 10 | 20 |
+| Total | 50 | 100 | 100 | 200 |
 
 A seleção usa o código COMPE de quatro dígitos e o município conferidos na posição de 26/11/2026 para o Banco do Brasil (CNPJ-base `00000000`). Fornecedores, funcionários, unidades consumidoras, valores e consumos são fictícios. [Cadastro de agências do Banco Central](https://dadosabertos.bcb.gov.br/dataset/agencias).
 
@@ -198,7 +203,7 @@ A autorização remota exige um host `*.neon.tech` e a confirmação literal do 
 
 1. Edite `backend/.env.neon-demo` em um editor local. Preserve o modo `0600` e a propriedade pelo usuário que vai executar o comando. O arquivo é ignorado pelo Git. Use `DEMO_MODE=true` e a URL completa de `bb_contas_ia_demo`, com usuário e senha dedicados. Troque `sslmode=require` por `sslmode=verify-full` na query da URL e preserve `channel_binding` se já estiver configurado. O seed usa a CA do Certifi por padrão. Se o ambiente exigir outra CA confiável, especifique seu caminho absoluto em `sslrootcert`.
 2. No mesmo arquivo privado, inclua `DOCUMENT_STORAGE_PROVIDER=r2`, `R2_BUCKET=bb-contas-demo`, o `R2_ENDPOINT` HTTPS da conta de demonstração e as chaves `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY` restritas a esse bucket. `R2_REGION` tem padrão `auto`. A configuração do seed remoto vem desse arquivo. Valide com o responsável pelo ambiente que o endpoint corresponde à conta DEMO antes da execução.
-3. Substitua `HOST_NEON_DEMO` pelo hostname literal da URL, sem porta ou credenciais, e use um diretório privado existente para os acessos gerados. Execute a partir da raiz do repositório.
+3. Substitua `HOST_NEON_DEMO` pelo hostname literal da URL, sem porta ou credenciais, e indique o JSON privado original dos sete usuários para expandir a base existente. Em uma base vazia, indique um caminho em diretório privado para o arquivo novo. Execute a partir da raiz do repositório.
 
 ```bash
 BB_SEED_REMOTO_DEDICADO=true backend/.venv/bin/python backend/scripts/seed_publicacao_demo.py \
@@ -211,7 +216,7 @@ BB_SEED_REMOTO_DEDICADO=true backend/.venv/bin/python backend/scripts/seed_publi
 
 O dry-run abre uma transação PostgreSQL somente leitura e confere o banco efetivo e a revisão. Ele valida localmente a configuração R2 e o caminho de acessos. A disponibilidade do bucket e o escopo das chaves R2 exigem conferência separada. O dry-run não grava registros, não cria o arquivo de acessos e não faz chamadas ao R2.
 
-Depois da revisão, execute a carga em lotes de até 20 faturas novas. Repita até que o comando informe zero. O limite padrão é 100 se o operador optar por uma única transação. Guarde o JSON privado de acessos e reutilize-o em todos os lotes e reexecuções.
+Depois da revisão, execute a carga em lotes de até 20 faturas novas. Repita até que o comando informe zero. O tamanho padrão é 20. O argumento permite de 1 a 100 faturas novas por transação. Guarde o JSON privado de acessos e reutilize-o em todos os lotes e reexecuções.
 
 ```bash
 BB_SEED_REMOTO_DEDICADO=true backend/.venv/bin/python backend/scripts/seed_publicacao_demo.py \
@@ -222,7 +227,7 @@ BB_SEED_REMOTO_DEDICADO=true backend/.venv/bin/python backend/scripts/seed_publi
   --tamanho-lote 20
 ```
 
-Para a aplicação publicada, configure `UF_MVP=PE,DF,MG,GO,SP` no backend. Cada lote retoma pelos identificadores determinísticos das faturas ainda ausentes. As aprovações passam pelos serviços da jornada, com Maker, Checker, alçada e histórico persistidos.
+Para a aplicação publicada, configure `UF_MVP=PE,DF,MG,GO,SP,AM,PA,BA,PR,RS` no backend. Cada lote retoma pelos identificadores determinísticos das faturas ainda ausentes. As aprovações passam pelos serviços da jornada, com Maker, Checker, alçada e histórico persistidos.
 
 O seed serializa as execuções pelo PostgreSQL e grava cadastros, documentos e decisões em uma transação. Uma falha anterior ao commit aciona a remoção dos arquivos cuja criação foi confirmada nesta execução. Se houver falha de remoção, upload sem confirmação ou commit de resultado indeterminado, registre as chaves indicadas pelo comando e confira as referências em `documentos.storage_key` e a propriedade do objeto antes de qualquer remoção manual. Para um upload sem confirmação, confira também se o metadado R2 `write-id` corresponde ao identificador informado na mensagem de erro.
 
@@ -294,7 +299,7 @@ A prévia do frontend continua usando o `File` selecionado no navegador. Não fo
 - [ ] Confirmar cookie HttpOnly/Secure/SameSite no navegador real dos testadores; testar também restrição a cookies de terceiros se houver sites distintos.
 - [ ] Login inválido e matrícula inexistente devem ter a mesma resposta genérica; conferir 429 e Retry-After após o limite e recuperação após bloqueio.
 - [ ] Testar Luiz ou Camila como Maker, reload, logout e bloqueio de rota interna sem sessão.
-- [ ] Conferir seleção de prefixo autorizada, fila do Checker vazia e relatório anual de 2026 com 100 faturas no perfil de Bárbara.
+- [ ] Conferir seleção de prefixo autorizada, fila do Checker vazia e relatório anual de 2026 com 200 faturas em uma sessão autenticada.
 - [ ] Confirmar identidade da sessão no upload/processamento, sem aceitar ID arbitrário.
 - [ ] Confirmar autoaprovação bloqueada, checker autorizado e alçada reduzida recusada, usando somente dados de teste.
 - [ ] Conferir R2 privado e credenciais restritas; subir arquivo de teste, reiniciar o backend e verificar leitura dos mesmos bytes/chave. Não repetir IA para testar storage.

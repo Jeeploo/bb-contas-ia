@@ -1,4 +1,5 @@
 """Contratos do seed sem conexões externas."""
+from collections import Counter
 from contextlib import redirect_stderr
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -11,7 +12,10 @@ from botocore.exceptions import ClientError, EndpointConnectionError
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from app.api.routes.relatorios import Consulta, consumo, financeiro
 from app.models import Base, Documento, ExtracaoInteligente, Prefixo
+from app.models.auth_demo import CredencialDemo
+from app.services.jornada_demo import evento
 from app.processing.storage import LocalDocumentStorage, get_document_storage
 from app.services.exceptions import DocumentStorageError
 from scripts import seed_publicacao_demo as seed
@@ -221,22 +225,64 @@ class SeedTests(unittest.TestCase):
         storage = get_document_storage(configuration=config)
         storage._client = Mock()
         accesses = seed.credenciais(self.args.arquivo_acessos, criar=True)
+        ufs_originais = {'PE', 'DF', 'MG', 'GO', 'SP'}
+        agencias_originais = {uf: agencias for uf, agencias in seed.AGENCIAS.items() if uf in ufs_originais}
+        perfis_originais = {
+            matricula: (nome, cargo, funcao, tuple(p for p in prefixos if p[:2] in ufs_originais), limite)
+            for matricula, (nome, cargo, funcao, prefixos, limite) in seed.PERFIS.items()
+        }
+
+        def snapshot(session, model, ids=None):
+            query = select(model.__table__)
+            pk = next(iter(model.__table__.primary_key))
+            if ids is not None:
+                query = query.where(pk.in_(ids))
+            return {row[pk]: dict(row) for row in session.execute(query).mappings()}
+
         with Session(engine, autoflush=False) as session:
-            with session.begin():
+            with session.begin(), patch.object(seed, 'AGENCIAS', agencias_originais), patch.object(seed, 'PERFIS', perfis_originais):
                 files = []
                 self.assertEqual(seed.popular(session, accesses, storage, files), 100)
-                self.assertEqual(len(files), 100)
+                modelos = (Documento, ExtracaoInteligente, Prefixo, CredencialDemo)
+                originais = {modelo: snapshot(session, modelo) for modelo in modelos}
+                self.assertEqual(len(originais[Prefixo]), 25)
+
+            for tamanho in (17, 43, 40):
+                with session.begin():
+                    self.assertEqual(seed.popular(session, accesses, storage, files, tamanho), tamanho)
+
             with session.begin():
                 second_run = []
                 self.assertEqual(seed.popular(session, accesses, storage, second_run), 0)
                 self.assertEqual(second_run, [])
-                self.assertEqual(session.scalar(select(func.count()).select_from(Documento)), 100)
-                self.assertEqual(session.scalar(select(func.count()).select_from(Prefixo)), 25)
-                self.assertEqual(session.scalar(select(func.count()).select_from(ExtracaoInteligente).where(
-                    ExtracaoInteligente.situacao_validacao == 'confirmada_checker')), 100)
+                for modelo, dados in originais.items():
+                    self.assertEqual(snapshot(session, modelo, dados), dados)
+                self.assertEqual(session.scalar(select(func.count()).select_from(Prefixo)), 50)
+                extracoes = session.scalars(select(ExtracaoInteligente)).all()
+                self.assertEqual(len(extracoes), 200)
+                distribuicao = Counter()
+                for extracao in extracoes:
+                    self.assertEqual(extracao.situacao_validacao, 'confirmada_checker')
+                    decisao = evento(extracao, 'DECISAO_CHECKER')
+                    self.assertNotEqual(decisao['id_usuario'], extracao.documento.id_usuario_contexto)
+                    campos = {c['campo']: c['valor'] for c in decisao['campos']}
+                    distribuicao[campos['uf'], campos['unidade_consumo']] += 1
+                self.assertEqual(distribuicao, {(uf, unidade): 10 for uf in seed.AGENCIAS for unidade in ('m3', 'kWh')})
                 self.assertEqual(set(session.execute(select(Documento.storage_provider, Documento.storage_key))),
                                  {('r2', key) for key in files})
-        self.assertEqual(storage.client.put_object.call_count, 100)
-        for call in storage.client.put_object.call_args_list:
-            self.assertEqual(call.kwargs['Bucket'], 'bb-contas-demo')
-            self.assertEqual(call.kwargs['IfNoneMatch'], '*')
+                self.assertEqual(financeiro(Consulta(), session)['kpis']['faturas']['valor'], 200)
+                norte = Consulta(regiao='Norte')
+                self.assertEqual(financeiro(norte, session)['kpis']['faturas']['valor'], 40)
+                relatorio = consumo(norte, session)
+                self.assertEqual(len(relatorio['linhas']), 40)
+                self.assertEqual({item['nome'] for item in relatorio['comparativos']['estado']}, {'AM', 'PA'})
+                self.assertEqual(relatorio['comparativos']['regiao'], [{'nome': 'Norte', **relatorio['totais']}])
+
+        self.assertEqual(storage.client.put_object.call_count, 200)
+        for call, key in zip(storage.client.put_object.call_args_list, files, strict=True):
+            request = call.kwargs
+            self.assertEqual(request['Bucket'], 'bb-contas-demo')
+            self.assertEqual(request['Key'], key)
+            self.assertEqual(request['IfNoneMatch'], '*')
+            with seed.Image.open(BytesIO(request['Body'])) as imagem:
+                imagem.verify()

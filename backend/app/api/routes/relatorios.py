@@ -375,6 +375,7 @@ def consumo(filtro: Consulta = Depends(), session=Depends(get_db)):
                       filtro.inicio, filtro.fim)
     totais_consumo = dict(agua=Decimal(0), energia=Decimal(0))
     linhas = {}
+    por_local = {'regiao': {}, 'estado': {}}
     for row in rows:
         p = por_codigo[row['prefixo']]
         key = (p.codigo_prefixo, row['competencia'])
@@ -389,4 +390,12 @@ def consumo(filtro: Consulta = Depends(), session=Depends(get_db)):
         total = numero(row['consumo'])
         linhas[key]['valores'][row['tipo']] += total
         totais_consumo[row['tipo']] += total
-    return dict(totais=totais_consumo, linhas=list(linhas.values()))
+        for nivel, grupos in por_local.items():
+            local = row[nivel]
+            grupo = grupos.setdefault(local, dict(agua=Decimal(0), energia=Decimal(0)))
+            grupo[row['tipo']] += total
+    comparativos = {
+        nivel: [dict(nome=nome or 'Não informada', **valores) for nome, valores in sorted(grupos.items())]
+        for nivel, grupos in por_local.items()
+    }
+    return dict(totais=totais_consumo, linhas=list(linhas.values()), comparativos=comparativos)

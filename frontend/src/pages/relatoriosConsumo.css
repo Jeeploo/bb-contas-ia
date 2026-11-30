@@ -48,7 +48,11 @@
 .rc-card__valor span:last-child { font-weight: 400; }
 .rc-card__sep { width: 1px; align-self: stretch; margin: 4px 0; background: rgba(255, 255, 255, 0.75); }
 
-/* ---------- Tabela */
+/* ---------- Comparativo e tabela */
+.rc-comparativo { padding: 16px; }
+.rc-comparativo h2 { margin: 0 0 12px; }
+.rc-comparativo .rf-field { max-width: 220px; }
+
 .rc-tabela { padding: 4px 0 0; overflow: hidden; }
 .rc-tabela__scroll { margin-top: 0; }
 .rc-table th.is-num, .rc-table td.is-num { text-align: right; }

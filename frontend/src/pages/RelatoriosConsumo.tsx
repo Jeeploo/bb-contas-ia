@@ -74,6 +74,7 @@ export function RelatoriosConsumo() {
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [tentativa, setTentativa] = useState(0);
+  const [nivelComparativo, setNivelComparativo] = useState<'regiao' | 'estado'>('regiao');
 
   useEffect(() => {
     let vivo = true;
@@ -183,6 +184,35 @@ export function RelatoriosConsumo() {
               </button>
             ))}
           </div>
+
+          {dados.comparativos?.[nivelComparativo].length > 0 && (
+            <section className="rf-card rc-comparativo" aria-labelledby="comparativo-consumo">
+              <h2 id="comparativo-consumo">Comparativo de consumo</h2>
+              <label className="rf-field">
+                Agrupar por
+                <select value={nivelComparativo} onChange={(e) => setNivelComparativo(e.target.value === 'estado' ? 'estado' : 'regiao')}>
+                  <option value="regiao">Região</option>
+                  <option value="estado">UF</option>
+                </select>
+              </label>
+              <div className="rf-table-wrap" tabIndex={0} role="region" aria-label="Consumo por localidade">
+                <table className="rf-table">
+                  <thead><tr>
+                    <th scope="col">{nivelComparativo === 'regiao' ? 'Região' : 'UF'}</th>
+                    <th scope="col">Água (m³)</th>
+                    <th scope="col">Energia (kWh)</th>
+                  </tr></thead>
+                  <tbody>{dados.comparativos[nivelComparativo].map((local) => (
+                    <tr key={local.nome}>
+                      <th scope="row">{local.nome}</th>
+                      <td>{formatarConsumo('agua', local.agua)}</td>
+                      <td>{formatarConsumo('energia', local.energia)}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <ConsumoTabela linhas={dados.linhas} tipo={tipo} />
         </div>

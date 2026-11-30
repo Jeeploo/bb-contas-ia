@@ -81,9 +81,50 @@ AGENCIAS = {
         ('0028', 'Ribeirão Preto', '3543402', 'Ribeirão Preto'),
         ('1512', 'Sorocaba', '3552205', 'Sorocaba Norte'),
     ),
+    'AM': (
+        ('0002', 'Manaus', '1302603', 'Manaus'),
+        ('0333', 'Parintins', '1303403', 'Parintins'),
+        ('0326', 'Itacoatiara', '1301902', 'Itacoatiara'),
+        ('0577', 'Tefé', '1304203', 'Tefé'),
+        ('0818', 'Manacapuru', '1302504', 'Manacapuru'),
+    ),
+    'PA': (
+        ('0003', 'Belém', '1501402', 'Presidente Vargas'),
+        ('1436', 'Ananindeua', '1500800', 'Ananindeua'),
+        ('0130', 'Santarém', '1506807', 'Santarém'),
+        ('0565', 'Marabá', '1504208', 'Marabá'),
+        ('0708', 'Castanhal', '1502400', 'Castanhal'),
+    ),
+    'BA': (
+        ('0006', 'Salvador', '2927408', 'Salvador'),
+        ('0041', 'Feira de Santana', '2910800', 'Feira de Santana'),
+        ('0188', 'Vitória da Conquista', '2933307', 'Vitória da Conquista'),
+        ('0019', 'Ilhéus', '2913606', 'Ilhéus'),
+        ('0069', 'Juazeiro', '2918407', 'Juazeiro'),
+    ),
+    'PR': (
+        ('0009', 'Curitiba', '4106902', 'Praça Tiradentes-PR'),
+        ('0108', 'Londrina', '4113700', 'Calçadão'),
+        ('0352', 'Maringá', '4115200', 'Maringá'),
+        ('0531', 'Cascavel', '4104808', 'Cascavel'),
+        ('0030', 'Ponta Grossa', '4119905', 'Ponta Grossa'),
+    ),
+    'RS': (
+        ('0367', 'Porto Alegre', '4314902', 'Farrapos'),
+        ('2884', 'Pelotas', '4314407', 'Três Vendas'),
+        ('0126', 'Santa Maria', '4316907', 'Santa Maria'),
+        ('0089', 'Caxias do Sul', '4305108', 'Caxias do Sul'),
+        ('2692', 'Passo Fundo', '4314100', 'Passo Fundo'),
+    ),
 }
-REGIOES = {'PE': 'Nordeste', 'DF': 'Centro-Oeste', 'MG': 'Sudeste', 'GO': 'Centro-Oeste', 'SP': 'Sudeste'}
-TOTAL_FATURAS = 100
+REGIOES = {
+    'AM': 'Norte', 'PA': 'Norte', 'PE': 'Nordeste', 'BA': 'Nordeste',
+    'GO': 'Centro-Oeste', 'DF': 'Centro-Oeste', 'SP': 'Sudeste', 'MG': 'Sudeste',
+    'PR': 'Sul', 'RS': 'Sul',
+}
+TOTAL_FATURAS = 4 * sum(map(len, AGENCIAS.values()))
+LOTE_MAXIMO = 100
+LOTE_PADRAO = 20
 
 
 def codigos(*ufs):
@@ -93,8 +134,8 @@ def codigos(*ufs):
 PERFIS = {
     'DEMO-marcos': ('Marcos Oliveira', 'Gerente', 'checker', codigos('SP'), '10000'),
     'DEMO-barbara': ('Bárbara Almeida', 'Gerente regional', 'checker', codigos(*AGENCIAS), '10000'),
-    'DEMO-luiz': ('Luiz Fernando', 'Assistente administrativo', 'maker', codigos('PE', 'MG', 'SP'), None),
-    'DEMO-camila': ('Camila Rocha', 'Assistente administrativo', 'maker', codigos('DF', 'GO'), None),
+    'DEMO-luiz': ('Luiz Fernando', 'Assistente administrativo', 'maker', codigos('PE', 'MG', 'SP', 'BA', 'PR', 'RS'), None),
+    'DEMO-camila': ('Camila Rocha', 'Assistente administrativo', 'maker', codigos('DF', 'GO', 'AM', 'PA'), None),
     'DEMO-rafael': ('Rafael Costa', 'Gerente regional', 'checker', codigos('MG', 'GO'), '10000'),
     'DEMO-fernanda': ('Fernanda Lima', 'Gerente', 'checker', codigos('PE'), '10000'),
     'DEMO-pedro': ('Pedro Martins', 'Gerente com alçada reduzida', 'checker', codigos('PE')[:1], '10'),
@@ -105,6 +146,11 @@ RESPONSAVEIS = {
     'MG': ('DEMO-luiz', 'DEMO-rafael'),
     'GO': ('DEMO-camila', 'DEMO-rafael'),
     'SP': ('DEMO-luiz', 'DEMO-marcos'),
+    'AM': ('DEMO-camila', 'DEMO-barbara'),
+    'PA': ('DEMO-camila', 'DEMO-barbara'),
+    'BA': ('DEMO-luiz', 'DEMO-barbara'),
+    'PR': ('DEMO-luiz', 'DEMO-barbara'),
+    'RS': ('DEMO-luiz', 'DEMO-barbara'),
 }
 
 
@@ -205,6 +251,7 @@ def popular(session, acessos, storage, arquivos, limite=TOTAL_FATURAS):
         Documento.origem.startswith(f'{ORIGEM}:', autoescape=True))))
     salvar = storage.save_new if storage.provider == 'r2' else storage.save
     total = 0
+    # Preserve a ordem das agências originais: o índice compõe a competência da fatura.
     for indice, (codigo, prefixo) in enumerate(prefixos.items()):
         uf = prefixo.localidade.estado
         maker, checker = (usuarios[m] for m in RESPONSAVEIS[uf])
@@ -391,11 +438,11 @@ def main(argv=None):
     parser.add_argument('--arquivo-acessos', type=Path, required=True)
     parser.add_argument('--confirmar-remoto', metavar='HOST/BANCO')
     parser.add_argument('--dry-run', action='store_true')
-    parser.add_argument('--tamanho-lote', type=int, default=TOTAL_FATURAS, metavar='N',
-                        help='Máximo de faturas novas nesta execução (1 a 100, padrão 100)')
+    parser.add_argument('--tamanho-lote', type=int, default=LOTE_PADRAO, metavar='N',
+                        help=f'Máximo de faturas novas nesta execução (1 a {LOTE_MAXIMO}, padrão {LOTE_PADRAO})')
     args = parser.parse_args(argv)
-    if not 1 <= args.tamanho_lote <= TOTAL_FATURAS:
-        parser.error('--tamanho-lote deve estar entre 1 e 100.')
+    if not 1 <= args.tamanho_lote <= LOTE_MAXIMO:
+        parser.error(f'--tamanho-lote deve estar entre 1 e {LOTE_MAXIMO}.')
 
     try:
         url, config, _ = configurar(args)

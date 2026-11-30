@@ -37,6 +37,7 @@ export interface LinhaConsumo {
 export interface RelatorioConsumo {
   totais: Record<TipoConsumo, number>;
   linhas: LinhaConsumo[];
+  comparativos: Record<'regiao' | 'estado', ({ nome: string } & Record<TipoConsumo, number>)[]>;
 }
 
 // ---------------------------------------------------------------- API pública
