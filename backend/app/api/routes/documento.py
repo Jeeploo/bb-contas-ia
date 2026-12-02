@@ -64,7 +64,17 @@ class ConfirmacaoJornada(BaseModel):
 def confirmar_jornada(id_documento: int, data: ConfirmacaoJornada, session: DatabaseSession,
                       contexto=Depends(get_contexto_operacional)):
     from app.services.jornada_demo import JornadaDemoService
-    return JornadaDemoService(session).confirmar(id_documento, contexto, data.valores, data.enviar, prefix_id=data.id_prefixo)
+    service = JornadaDemoService(session)
+    if data.enviar:
+        return service.enviar(id_documento, contexto, data.valores, data.id_prefixo)
+    return service.confirmar(id_documento, contexto, data.valores, False, prefix_id=data.id_prefixo)
+
+
+@router.post('/{id_documento}/cancelar-jornada', status_code=204)
+def cancelar_jornada(id_documento: int, session: DatabaseSession, contexto=Depends(get_contexto_operacional)):
+    from app.services.jornada_demo import JornadaDemoService
+    JornadaDemoService(session).cancelar(id_documento, contexto)
+    return Response(status_code=204)
 
 
 @router.get('/jornada/atual', response_model=JornadaRead)

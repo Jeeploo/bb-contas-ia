@@ -6,7 +6,7 @@ from app.api.db_dependency import get_db
 from app.core.config import settings
 from app.models import Usuario
 from app.models.auth_demo import CredencialDemo, SessaoDemo
-from app.services.auth_demo import COOKIE, is_checker, is_maker, now, token_hash
+from app.services.auth_demo import COOKIE, PRESENTER, is_presenter, is_checker, is_maker, now, token_hash
 from app.services.contexto_operacional import ContextoOperacionalService, escopo_documentos
 
 
@@ -30,7 +30,8 @@ def get_demo_session(request: Request, session: Session = Depends(get_db)):
 
 def get_current_user(auth=Depends(get_demo_session), session: Session = Depends(get_db)):
     user = session.get(Usuario, auth.id_usuario)
-    if user is None or user.situacao != 'ativo' or session.get(CredencialDemo, user.id_usuario) is None:
+    if (user is None or user.situacao != 'ativo' or session.get(CredencialDemo, user.id_usuario) is None
+            or user.matricula == PRESENTER and not is_presenter(session, user)):
         raise HTTPException(401, 'Sessão inválida. Entre novamente.')
     return user
 
@@ -65,7 +66,7 @@ async def authorize_request(request: Request, user=Depends(get_current_user), se
         request.method == 'POST' and (
             parts == ['documentos', 'upload'] or parts in [['ordens_pagamento'], ['aprovacoes'], ['notificacoes', 'marcar-lidas']]
             or (len(parts) == 3 and (
-                parts[0] == 'documentos' and parts[2] in {'processar', 'processar-inteligente', 'interpretacao', 'calcular-demo', 'confirmar-jornada', 'nova-fatura', 'decisao-checker'}
+                parts[0] == 'documentos' and parts[2] in {'processar', 'processar-inteligente', 'interpretacao', 'calcular-demo', 'confirmar-jornada', 'nova-fatura', 'decisao-checker', 'cancelar-jornada'}
                 or parts[0] == 'contas_consumo' and parts[2] == 'calcular'
                 or parts[0] == 'extracoes_inteligentes' and parts[2] in {'revalidar', 'enviar-validacao', 'resolver-concessionaria'}))
             or len(parts) == 4 and parts[0] == 'contas_consumo' and parts[2:] == ['documentos', 'upload'])
@@ -74,7 +75,7 @@ async def authorize_request(request: Request, user=Depends(get_current_user), se
         allowed = True
     if not allowed:
         raise HTTPException(403, 'Cadastro administrativo indisponível no acesso DEMO.')
-    checker = is_checker(user)
+    checker = is_checker(user, session)
     decisao = request.method == 'POST' and (
         parts[0] == 'documentos' and parts[-1] == 'decisao-checker')
     consulta_checker = request.method == 'GET' and parts[:3] == ['documentos', 'jornada', 'checker']
@@ -83,7 +84,7 @@ async def authorize_request(request: Request, user=Depends(get_current_user), se
     alteracao_documental = request.method in {'POST', 'PATCH'} and (
         parts[0] in {'documentos', 'extracoes_inteligentes', 'dados_extraidos', 'itens_extraidos'} and not decisao
         or parts[0] == 'contas_consumo' and parts[-1] in {'upload', 'calcular'})
-    if not is_maker(user) and (alteracao_documental or request.method == 'POST' and parts == ['ordens_pagamento']):
+    if not is_maker(user, session) and (alteracao_documental or request.method == 'POST' and parts == ['ordens_pagamento']):
         raise HTTPException(403, 'Operação exclusiva do Maker.')
     table_models = {m.local_table.name: m.class_ for m in models.Base.registry.mappers}
     model = table_models.get(parts[0])
@@ -102,8 +103,8 @@ async def authorize_request(request: Request, user=Depends(get_current_user), se
             if isinstance(document, models.Documento):
                 if document.id_usuario_contexto not in {None, user.id_usuario}:
                     raise HTTPException(403, 'Somente o Maker responsável pode alterar a fatura.')
-                if parts[-1] not in {'confirmar-jornada', 'nova-fatura', 'calcular-demo'} and any(
-                        e.situacao_validacao in {'processamento_concluido', 'confirmada_checker', 'rejeitada_checker'}
+                if parts[-1] not in {'confirmar-jornada', 'nova-fatura', 'calcular-demo', 'cancelar-jornada'} and any(
+                        e.situacao_validacao in {'processamento_concluido', 'confirmada_checker', 'rejeitada_checker', 'cancelada'}
                         for e in document.extracoes):
                     raise HTTPException(409, 'Use a jornada de correção para esta fatura.')
 

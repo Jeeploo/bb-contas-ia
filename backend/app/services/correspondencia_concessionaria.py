@@ -29,7 +29,8 @@ def associar(session, extraction, id_concessionaria, contexto):
     from app.services.exceptions import ContextoOperacionalError
     from app.services.validacao_documental import ValidacaoDocumentalService
     from app.services.conta_consumo import ContaConsumoService
-    if extraction.situacao_validacao not in {"revisao_cadastral_pendente", "validada"}:
+    estado = extraction.situacao_validacao
+    if estado not in {"requer_validacao", "em_revisao", "revisao_cadastral_pendente", "validada"}:
         raise ContextoOperacionalError("Documento não está em revisão cadastral pendente")
     from app.services.jornada_demo import evento
     if evento(extraction, 'CALCULO_DEMO'):
@@ -60,12 +61,13 @@ def associar(session, extraction, id_concessionaria, contexto):
     if alias is not None:
         alias.ativo = True
     extraction.historico_validacao_documental = [*(extraction.historico_validacao_documental or []), dict(
-        evento="CONCESSIONARIA_ASSOCIADA", origem="manual", id_usuario=contexto.id_usuario,
+        evento="CONCESSIONARIA_ASSOCIADA", papel="maker", origem="manual", id_usuario=contexto.id_usuario,
         data=datetime.now(timezone.utc).isoformat(), id_concessionaria=id_concessionaria,
         nome_extraido=field.valor_extraido, nome_normalizado=key, id_documento=extraction.id_documento,
         id_extracao=extraction.id_extracao)]
     session.flush()
     ValidacaoDocumentalService(session).revalidar(extraction, contexto)
-    extraction.situacao_validacao = "validada" if extraction.resultado_validacao_documental == "VALIDO" else "revisao_cadastral_pendente"
+    if estado in {"revisao_cadastral_pendente", "validada"}:
+        extraction.situacao_validacao = "validada" if extraction.resultado_validacao_documental == "VALIDO" else "revisao_cadastral_pendente"
     ContaConsumoService(session).criar_da_leitura(extraction)
     return extraction

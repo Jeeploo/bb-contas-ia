@@ -101,6 +101,7 @@ Os exemplos oficiais são `backend/.env.example` e `frontend/.env.example`, sem 
 | --- | --- |
 | `APP_ENV` | `development`, `test`, `homologation`/`staging` ou `production`. Fora de dev/test, aplica verificações externas. |
 | `DEMO_MODE` | `true` somente no ambiente de demonstração; habilita login/credenciais DEMO e os comandos de preparação. |
+| `DEMO_PRESENTATION_ENABLED` | Padrão `false`. Habilita o Demonstrador em `bb_contas_ia_demo`, com `DEMO_MODE=true` e fora de `APP_ENV=production`. |
 | `DATABASE_URL` | Secret de PostgreSQL externo, com TLS conforme provedor. |
 | `FRONTEND_ORIGIN` | Uma origem HTTPS exata, sem barra final, lista ou wildcard. |
 | `SESSION_COOKIE_SECURE` | `false` no HTTP local; `true` obrigatório em ambiente externo. |
@@ -151,6 +152,20 @@ R2_REGION=auto
 # R2_ACCESS_KEY_ID e R2_SECRET_ACCESS_KEY fornecidos como secrets do backend.
 DOCUMENT_AI_PROVIDER=gemini
 ```
+
+### Perfil Demonstrador
+
+O perfil usa as tabelas de usuários, vínculos e credenciais já existentes na revisão `3e9d7b41c6a2`. A atualização dispensa migration nova. Após a revisão, confirme que o backend aponta para a base fictícia `bb_contas_ia_demo` e configure `APP_ENV=homologation` (ou `staging`), `DEMO_MODE=true` e `DEMO_PRESENTATION_ENABLED=true` no ambiente demonstrativo.
+
+Execute uma vez no ambiente autorizado, a partir de `backend/`, com as mesmas variáveis do backend e com um destino privado novo, fora do repositório:
+
+```bash
+.venv/bin/python scripts/prepare_presenter.py --arquivo /caminho/privado/apresentador.json
+```
+
+O comando requer os 50 prefixos ativos em 10 UFs e cria somente a matrícula `DEMO-apresentador` e seus vínculos. Abra a tela de login, escolha **Demonstrador BB Contas IA** e use a senha e o segundo fator do arquivo de permissões `0600`. O histórico registra os papéis Maker e Checker e marca as decisões sobre faturas próprias como apresentação. Para revogar o acesso, defina `DEMO_PRESENTATION_ENABLED=false`. A API verifica a configuração e o banco conectado inclusive em sessões já emitidas.
+
+Na revisão coordenada, conserve a carga já publicada e faça um teste de upload de uma fatura fictícia com o provedor configurado antes da gravação.
 
 ## 7. Cookies e CORS
 

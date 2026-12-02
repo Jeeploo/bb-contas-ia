@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { BarChart3, ChevronRight, Coins, Leaf } from 'lucide-react';
+import { pageState } from '../api/cache';
 import './relatorios.css';
 
 export function Relatorios() {
@@ -14,7 +15,7 @@ export function Relatorios() {
       </div>
 
       <div className="rel-cards">
-        <Link to="/relatorios/financeiros" className="rel-card rel-card--fin">
+        <Link to={{ pathname: '/relatorios/financeiros', search: String(pageState.get('/relatorios/financeiros') ?? '') }} className="rel-card rel-card--fin">
           <span className="rel-card__body">
             <Coins size={56} strokeWidth={1.6} aria-hidden="true" />
             <span className="rel-card__title">Relatórios Financeiros<br />e Operacionais</span>
@@ -22,7 +23,7 @@ export function Relatorios() {
           <span className="rel-card__arrow" aria-hidden="true"><ChevronRight size={28} /></span>
         </Link>
 
-        <Link to="/relatorios/consumo" className="rel-card rel-card--con">
+        <Link to={{ pathname: '/relatorios/consumo', search: String(pageState.get('/relatorios/consumo') ?? '') }} className="rel-card rel-card--con">
           <span className="rel-card__body">
             <Leaf size={56} strokeWidth={1.6} aria-hidden="true" />
             <span className="rel-card__title">Relatórios de Consumo<br />e Sustentabilidade</span>

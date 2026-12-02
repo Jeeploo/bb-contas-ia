@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { errorMessage } from '../api/client';
+import { cachedValue, invalidateResources, subscribeResource } from '../api/cache';
 import type { Decimal } from '../types';
 export const money = (value: Decimal) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value));
 export const date = (value: string) => new Date(value.length === 10 ? value + 'T12:00:00' : value).toLocaleDateString('pt-BR');
@@ -12,17 +13,35 @@ export function Notice({ children, kind = 'success' }: {
     children: ReactNode;
     kind?: 'success' | 'error';
 }) { return <div className={`notice ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}</div>; }
-export function useResource<T>(loader: () => Promise<T>) {
-    const [data, setData] = useState<T>();
-    const [loading, setLoading] = useState(true);
+export function useResource<T>(loader: () => Promise<T>, path?: string, enabled = true) {
+    const [result, setResult] = useState<{ path?: string; data: T }>();
+    const [pending, setPending] = useState(true);
     const [error, setError] = useState('');
     const [revision, setRevision] = useState(0);
-    const reload = useCallback(() => setRevision(v => v + 1), []);
-    useEffect(() => { let active = true; setLoading(true); setError(''); loader().then(value => { if (active)
-        setData(value); }).catch(e => { if (active)
-        setError(errorMessage(e)); }).finally(() => { if (active)
-        setLoading(false); }); return () => { active = false; }; }, [loader, revision]);
-    return { data, loading, error, reload };
+    const refresh = useCallback(() => setRevision(v => v + 1), []);
+    const reload = useCallback(() => {
+        if (path) invalidateResources([path], true);
+        else refresh();
+    }, [path, refresh]);
+    useEffect(() => {
+        if (!path || !enabled) return;
+        const unsubscribe = subscribeResource(path, refresh);
+        window.addEventListener('focus', refresh);
+        return () => { unsubscribe(); window.removeEventListener('focus', refresh); };
+    }, [path, enabled, refresh]);
+    useEffect(() => {
+        if (!enabled) return;
+        let active = true;
+        setPending(true);
+        setError('');
+        loader().then(data => { if (active) setResult({ path, data }); })
+            .catch(e => { if (active) setError(errorMessage(e)); })
+            .finally(() => { if (active) setPending(false); });
+        return () => { active = false; };
+    }, [loader, path, enabled, revision]);
+    const data = enabled ? (path ? cachedValue<T>(path) : undefined) ??
+        (result && result.path === path ? result.data : undefined) : undefined;
+    return { data, loading: enabled && data === undefined && pending, error, reload, revalidate: refresh };
 }
 export function ResourceState({ loading, error, empty, retry, children }: {
     loading: boolean;

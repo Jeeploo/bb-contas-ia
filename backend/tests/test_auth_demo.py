@@ -27,6 +27,10 @@ from app.document_ai.normalizacao import normalizar_leitura
 class DemoAuthTests(ApiTestCase):
     def setUp(self):
         super().setUp()
+        from app.services.login_rate_limit import LoginRateLimiter
+        limiter = patch.object(app.state, 'login_limiter', LoginRateLimiter())
+        limiter.start()
+        self.addCleanup(limiter.stop)
         with contextlib.redirect_stdout(io.StringIO()):
             self.manifest=prepare(self.client,'auth')
         config=patch.object(settings,'demo_auth_enabled',True);config.start();self.addCleanup(config.stop)
@@ -94,6 +98,37 @@ class DemoAuthTests(ApiTestCase):
             self.assertFalse(self.client.get('/api/v1/auth/config').json()['demo_mode'])
             with self.assertRaises(RuntimeError):
                 provision(session)
+
+    def test_demonstrador_recusado_em_banco_diferente_e_na_producao(self):
+        from app.services.auth_demo import PRESENTER
+        credential = self.access['DEMO-maker']
+        with Session(self.engine) as session:
+            user = Usuario(matricula=PRESENTER, nome='Demonstrador BB Contas IA',
+                           cargo='Demonstrador', funcao='demonstrador', situacao='ativo')
+            session.add(user)
+            session.flush()
+            session.add(CredencialDemo(id_usuario=user.id_usuario,
+                                       senha_hash=hash_secret(credential['senha']),
+                                       fator_hash=hash_secret(credential['segundo_fator'])))
+            token = 'sessao-demonstrador-previamente-ativa'
+            session.add(SessaoDemo(token_hash=token_hash(token), id_usuario=user.id_usuario,
+                                  expira_em=now() + timedelta(minutes=5)))
+            session.commit()
+        self.access[PRESENTER] = credential
+        for env, url, enabled in (
+            ('test', 'postgresql+psycopg:///outra_base', True),
+            ('test', 'postgresql+psycopg:///bb_contas_ia_demo', True),
+            ('production', 'postgresql+psycopg:///bb_contas_ia_demo', True),
+            ('test', 'postgresql+psycopg:///bb_contas_ia_demo', False),
+        ):
+            with self.subTest(env=env, url=url, enabled=enabled), patch.multiple(
+                    settings, demo_mode=True, demo_presentation_enabled=enabled, database_url=url, app_env=env):
+                self.assertEqual(self.login(PRESENTER).status_code, 401)
+                profiles = self.client.get('/api/v1/auth/config').json()['perfis']
+                self.assertNotIn(PRESENTER, {p['matricula'] for p in profiles})
+                self.client.cookies.set(COOKIE, token)
+                self.assertEqual(self.client.get('/api/v1/auth/sessao').status_code, 401)
+                self.client.cookies.clear()
 
     def test_login_cookie_persistencia_logout_e_revogacao(self):
         self.assertEqual(self.client.get('/api/v1/contas_consumo').status_code,401)

@@ -20,7 +20,10 @@ class ContaConsumoService(BaseService[ContaConsumo, ContaConsumoCreate, ContaCon
         O lock do documento na orquestração torna reprocessamentos idempotentes.
         Não atualiza contas preexistentes nem usa valores cadastrais como extração.
         """
+        from app.services.jornada_demo import evento
         document = extraction.documento
+        if 'auth_scope' in self.session.info and not evento(extraction, 'ENVIADO_PARA_VALIDACAO'):
+            return document.conta
         if (document.id_conta is not None or extraction.resultado_validacao_documental != "VALIDO"
                 or not extraction.evidencias_validacao_documental.get("id_concessionaria")):
             return document.conta

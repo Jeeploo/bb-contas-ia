@@ -5,6 +5,36 @@ import { formatCompetenciaDisplay, parseCompetenciaDisplay } from '../src/utils/
 import { InvoiceSummary } from '../src/components/payment/InvoiceSummary';
 import { Vencimento, dataVencimento } from '../src/components/faturas/Vencimento';
 
+import { cachedRequest, cachedValue, clearSessionCache, invalidateResources, pageState } from '../src/api/cache';
+
+test('cache reutiliza consultas por filtro e invalidação preserva apenas os recursos esperados', async () => {
+  const agua = '/relatorios/financeiros?conta=agua';
+  const energia = '/relatorios/financeiros?conta=energia';
+  const fila = '/documentos/jornada/checker';
+  const historico = fila + '/historico';
+  let chamadas = 0;
+  const carregar = async () => ++chamadas;
+  const primeiro = cachedRequest(agua, carregar);
+  assert.equal(cachedRequest(agua, carregar), primeiro);
+  assert.equal(await primeiro, 1);
+  assert.equal(await cachedRequest(agua, carregar), 1);
+  assert.equal(await cachedRequest(energia, carregar), 2);
+  await cachedRequest(fila, carregar);
+  const historicoAntes = await cachedRequest(historico, carregar);
+  invalidateResources([fila]);
+  assert.equal(cachedValue(fila), undefined);
+  assert.equal(cachedValue(historico), historicoAntes);
+  invalidateResources(['/relatorios/financeiros'], true);
+  assert.equal(cachedValue(agua), 1);
+  assert.notEqual(await cachedRequest(agua, carregar), 1);
+  pageState.set('filtros', { conta: 'agua' });
+  const pendente = cachedRequest('/faturas', carregar);
+  clearSessionCache();
+  await pendente;
+  assert.equal(cachedValue('/faturas'), undefined);
+  assert.equal(pageState.size, 0);
+});
+
 test('faturas pendentes, aguardando conferência e devolvidas exibem alertas de vencimento', () => {
   const futura = new Date();
   futura.setHours(0, 0, 0, 0);

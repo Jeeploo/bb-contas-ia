@@ -196,7 +196,7 @@ export interface RegraCalculo { id_regra: number; nome_regra: string; versao: st
 export interface ItemRegra { id_item_regra: number; id_regra: number; nome_item: string; tipo_item: string; obrigatorio: boolean; ordem_aplicacao: number }
 
 export interface AuthSession {
-    usuario: Pick<Usuario, 'id_usuario' | 'matricula' | 'nome' | 'funcao'> & { cargo?: string | null; avatar_url?: string | null; permissoes: ("maker" | "checker")[] };
+    usuario: Pick<Usuario, 'id_usuario' | 'matricula' | 'nome' | 'funcao'> & { cargo?: string | null; avatar_url?: string | null; modo_apresentacao?: boolean; permissoes: ("maker" | "checker")[] };
     prefixos: Pick<Prefixo, 'id_prefixo' | 'codigo_prefixo' | 'nome'>[];
     expira_em: string;
 }
@@ -210,6 +210,6 @@ export type ResultadoCalculo = Calculo | (Omit<Calculo, "id_calculo" | "id_conta
 export interface DecisaoCheckerHistorico {
     id_documento: number; formato?: string; rodada: number; fatura: string; tipo: string; competencia: string; prefixo: string;
     valor: string | null; valor_calculado: string | null; decisao: string; motivo: string; observacao: string;
-    checker: string; maker: string; data_decisao: string;
+    checker: string; maker: string; data_decisao: string; modo_apresentacao?: boolean;
     campos: { campo: string; valor: string | null }[]; itens: { id: number; tipo: string; valor: string }[];
 }

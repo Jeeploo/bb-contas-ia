@@ -26,6 +26,10 @@ class InterpretacaoDocumentalService:
                 Documento.id_documento == document_id).with_for_update())
             if document is None:
                 raise EntityNotFoundError("Documento", document_id)
+            if 'auth_scope' in self.session.info and any(
+                    e.situacao_validacao in {'processamento_concluido', 'confirmada_checker', 'rejeitada_checker', 'cancelada'}
+                    for e in document.extracoes):
+                raise ContextoOperacionalError('Use a jornada de correção para esta fatura.')
             prefix = ContextoOperacionalService(self.session).para_documento(contexto, document)
             prefix_id = prefix.id_prefixo if prefix else None
             extraction = ExtracaoInteligente(id_documento=document_id,

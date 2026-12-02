@@ -7,7 +7,7 @@ from app.api.auth_dependencies import get_current_user, get_demo_session, check_
 from app.core.config import settings
 from app.models import Usuario
 from app.models.auth_demo import CredencialDemo
-from app.services.auth_demo import authenticate, session_view, COOKIE
+from app.services.auth_demo import authenticate, session_view, COOKIE, PRESENTER, presentation_environment
 
 router = APIRouter(prefix='/auth', tags=['Autenticação DEMO'])
 
@@ -27,7 +27,8 @@ def config(response: Response, session: Session = Depends(get_db)):
     perfis = session.execute(select(Usuario.matricula, Usuario.nome, Usuario.cargo)
         .join(CredencialDemo, CredencialDemo.id_usuario == Usuario.id_usuario)
         .where(Usuario.situacao == 'ativo').order_by(Usuario.nome)).mappings().all()
-    return {'demo_mode': True, 'perfis': [dict(perfil) for perfil in perfis]}
+    return {'demo_mode': True, 'perfis': [dict(perfil) for perfil in perfis
+            if perfil['matricula'] != PRESENTER or presentation_environment(session)]}
 
 
 @router.post('/login')

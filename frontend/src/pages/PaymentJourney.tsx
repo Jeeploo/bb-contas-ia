@@ -7,12 +7,12 @@ import { ProcessingState } from '../components/payment/ProcessingState';
 import type { ProcessingPhase } from '../utils/processingProgress';
 import { journeyStep } from '../utils/journey';
 import { conferirValor } from '../utils/conferencia';
-import { avisarFilaChecker } from '../utils/checkerEventos';
+import { cachedValue, invalidateResources } from '../api/cache';
 import { AssociarConcessionariaModal, type OpcaoConcessionaria } from '../components/payment/ConcessionariaReview';
 import { Alert, DocumentaryAlerts, canSubmitReview } from "../components/payment/DocumentaryAlerts";
 import { useAuth } from "../auth/AuthContext";
 import { useSearchParams } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { formatCompetenciaDisplay, parseCompetenciaDisplay } from "../utils/competencia";
 import { api } from "../api";
 import { errorMessage } from "../api/client";
@@ -98,6 +98,7 @@ export function PaymentJourney() {
   const [processedResult, setProcessedResult] = useState<ProcessamentoDocumento>();
   // "Trocar arquivo": volta à etapa 1 sem descartar o resumo atual até chegar um novo arquivo.
   const [changingFile, setChangingFile] = useState(false);
+  const [rascunhoSalvo, setRascunhoSalvo] = useState(false);
   const [envioConcluido, setEnvioConcluido] = useState(false);
 
   // Etapas: 1 = sem leitura (ou trocando o arquivo); 2 = resumo. journeyStep 3 = já confirmada,
@@ -122,7 +123,7 @@ export function PaymentJourney() {
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
-  const restoreRequest = useRef<{ key: string; promise: Promise<JornadaPersistida> } | null>(null);
+  const restorePath = faturaUrl > 0 ? `/documentos/${faturaUrl}/jornada` : '/documentos/jornada/atual';
   function aplicar(j: JornadaPersistida) {
     setDoc(j.documento ?? undefined);
     setResult(j.processamento ?? undefined);
@@ -130,37 +131,32 @@ export function PaymentJourney() {
   }
   useEffect(() => {
     let active = true;
-    setRestoring(true); setRestoreFailed(false);
-    setResult(undefined); setCalculo(undefined); setDoc(undefined); setFile(undefined);
-    setProcessingVisible(false); setBusy(false); setSending(false); setError('');
+    const cached = cachedValue<JornadaPersistida>(restorePath);
+    setRestoring(!cached); setRestoreFailed(false);
+    aplicar(cached ?? { documento: null, processamento: null, calculo: null }); setFile(undefined);
+    setProcessingVisible(false); setBusy(false); setSending(false); setError(''); setRascunhoSalvo(false);
     setAssociating(false); setAssociationError(''); setChangingFile(false);
-    const key = `${session?.usuario.id_usuario}:${restoreAttempt}:${faturaUrl}`;
-    // Reutiliza a consulta em andamento durante a repetição de efeitos do StrictMode.
-    if (!restoreRequest.current || restoreRequest.current.key !== key)
-      restoreRequest.current = { key, promise: faturaUrl > 0 ? api.jornadaDocumento(faturaUrl) : api.retomarJornada() };
-    const pending = restoreRequest.current;
-    pending.promise.then(async j => {
+    const carregar = faturaUrl > 0 ? api.jornadaDocumento(faturaUrl) : api.retomarJornada();
+    carregar.then(j => {
       if (!active) return;
       // Jornada já enviada ao Checker: não há mais tela de confirmação; encerra e mostra o upload.
       if (j.documento && journeyStep(j.processamento?.extracao, j.calculo ?? undefined) >= 4) {
-        try { await api.novaFatura(j.documento.id_documento); } catch { /* segue no upload; a fatura já está na fila */ }
+        aplicar({ documento: null, processamento: null, calculo: null });
         return;
       }
       aplicar(j);
     })
       .catch(e => { if (active) { setError(errorMessage(e)); setRestoreFailed(true); } })
-      .finally(() => {
-        if (restoreRequest.current === pending) restoreRequest.current = null;
-        if (active) setRestoring(false);
-      });
+      .finally(() => { if (active) setRestoring(false); });
     return () => { active = false; };
-  }, [session?.usuario.id_usuario, restoreAttempt, faturaUrl]);
+  }, [session?.usuario.id_usuario, restoreAttempt, faturaUrl, restorePath]);
 
   async function process(nextFile?: File) {
     // nextFile = arquivo recém-escolhido: força novo upload e nova leitura.
     const sourceFile = nextFile ?? file;
     const currentDoc = nextFile ? undefined : doc;
     if ((!sourceFile && !currentDoc) || busy) return;
+    setRascunhoSalvo(false);
     setProcessingAttempt(attempt => attempt + 1);
     setProcessingPhase('uploading');
     setProcessingVisible(true);
@@ -214,24 +210,32 @@ export function PaymentJourney() {
     const id = result.documento.id_documento;
     setBusy(true); setSending(true); setError("");
     try {
-      if (!encaminhada) {
-        const confirmada = await api.confirmarJornada(id, {}, true, selectedPrefix.id_prefixo);
-        aplicar(confirmada);
-        if (confirmada.processamento?.extracao.bloqueia_calculo) {
-          setError("A fatura possui pendências que impedem o envio ao Checker. Corrija os dados indicados e tente novamente.");
-          return;
-        }
-      }
-      await api.calcularDocumento(id);
-      const jornada = await api.jornadaDocumento(id);
-      avisarFilaChecker();
+      const jornada = await api.confirmarJornada(id, {}, true, selectedPrefix.id_prefixo);
       if (journeyStep(jornada.processamento?.extracao, jornada.calculo ?? undefined) < 4) { aplicar(jornada); return; }
       // Enviada ao Checker: encerra a jornada visual, volta ao upload e avisa com o popup.
-      try { await api.novaFatura(id); } catch { /* a retomada encerra a jornada na próxima visita */ }
       if (faturaUrl) setParams({}, { replace: true });
       limparJornada();
       setEnvioConcluido(true);
     } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); setSending(false); }
+  }
+  async function salvarRascunho() {
+    if (!result) return;
+    setBusy(true); setError("");
+    try {
+      aplicar(await api.confirmarJornada(result.documento.id_documento, {}, false));
+      setRascunhoSalvo(true);
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(false); }
+  }
+  async function cancelarFatura() {
+    if (!result || !window.confirm("Cancelar esta fatura? O documento será preservado no histórico.")) return;
+    setBusy(true); setError("");
+    try {
+      await api.cancelarJornada(result.documento.id_documento);
+      if (faturaUrl) setParams({}, { replace: true });
+      limparJornada();
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(false); }
   }
   async function openAssociation() {
     setAssociationError(''); setSelected(0); setOpcoes([]); setAssociating(true); setAssociationBusy(true);
@@ -244,6 +248,7 @@ export function PaymentJourney() {
     setAssociationBusy(true); setAssociationError('');
     try {
       const extracao = await api.resolverConcessionaria(result.extracao.id_extracao, selected);
+      invalidateResources([`/documentos/${result.documento.id_documento}/jornada`]);
       setResult({...result, extracao}); setAssociating(false);
     } catch (e) { setAssociationError(errorMessage(e)); } finally { setAssociationBusy(false); }
   }
@@ -263,6 +268,7 @@ export function PaymentJourney() {
     setResult(undefined);
     setCalculo(undefined);
     setChangingFile(false);
+    setRascunhoSalvo(false);
     setError("");
   }
 
@@ -318,7 +324,7 @@ export function PaymentJourney() {
       <PaymentStepper step={step} reached={result ? 2 : 1} done={enviado && step === 2}
         onSelect={n => { if (busy || processingVisible) return; setError(""); setChangingFile(n === 1); }} />
       {restoring && <p role="status">Recuperando processamento…</p>}
-      {restoreFailed && <button onClick={() => setRestoreAttempt(a => a + 1)}>Tentar recuperar processamento</button>}
+      {restoreFailed && <button onClick={() => { invalidateResources([restorePath]); setRestoreAttempt(a => a + 1); }}>Tentar recuperar processamento</button>}
       {error && step === 1 && !processingVisible && <Alert variant="error">{error}</Alert>}
 
       {!restoring && !restoreFailed && step === 1 &&
@@ -348,7 +354,7 @@ export function PaymentJourney() {
 
       {step === 2 && result && extracao && (
         <>
-          {historico.length > 0 && <details className="card"><summary>Histórico da revisão</summary>{historico.map((h,i)=><p key={i}>{String(h.data)} · {({ENVIADO_MAKER:"Enviado pelo Maker", REENVIADO:"Reenviado pelo Maker", CORRIGIDO_MAKER:"Corrigido pelo Maker", DECISAO_CHECKER:h.decisao === "aprovado" ? "Aprovado pelo Checker" : "Devolvido pelo Checker"} as Record<string,string>)[String(h.evento)]} · {String(h.usuario_nome ?? "")} {String(h.motivo ?? "")} {String(h.observacao ?? "")}</p>)}</details>}
+          {historico.length > 0 && <details className="card"><summary>Histórico da revisão</summary>{historico.map((h,i)=><p key={i}>{String(h.data)} · {({ENVIADO_MAKER:"Enviado pelo Maker", REENVIADO:"Reenviado pelo Maker", CORRIGIDO_MAKER:"Corrigido pelo Maker", DECISAO_CHECKER:h.decisao === "aprovado" ? "Aprovado pelo Checker" : "Devolvido pelo Checker"} as Record<string,string>)[String(h.evento)]} · {String(h.usuario_nome ?? "")}{h.modo_apresentacao ? " (apresentação)" : ""} {String(h.motivo ?? "")} {String(h.observacao ?? "")}</p>)}</details>}
           {extracao.situacao_validacao === "rejeitada_checker" && <Alert variant="error"><strong>Devolvida pelo Checker</strong><p>Motivo: {String(decisaoChecker?.motivo ?? "")} — {String(decisaoChecker?.observacao ?? "")}</p><p>Corrija os dados abaixo e envie novamente ao Checker.</p></Alert>}
 
           <section className="card summary-card resumo-card">
@@ -383,6 +389,7 @@ export function PaymentJourney() {
               <DocumentViewer file={file} documentId={result.documento.id_documento} documentFormat={result.documento.formato} />
             </div>
             {error && !associating && <Alert variant="error">{error}</Alert>}
+            {rascunhoSalvo && <Alert variant="info">Rascunho salvo.</Alert>}
             <div className="resumo-rodape">
               {conferencia && (
                 <span className={`resumo-selo ${conferencia.ok ? "ok" : "alerta"}`} role="status">
@@ -392,9 +399,11 @@ export function PaymentJourney() {
               )}
               <div className="resumo-acoes">
                 <button className="resumo-btn-secundario" disabled={busy} onClick={() => { setError(""); setChangingFile(true); }}>Trocar arquivo</button>
+                <button className="resumo-btn-secundario" disabled={busy || editingField || enviado} onClick={() => void cancelarFatura()}>Cancelar fatura</button>
+                <button className="resumo-btn-secundario" disabled={busy || editingField || enviado} onClick={() => void salvarRascunho()}>Salvar rascunho</button>
                 <button className="primary" disabled={busy || editingField || !podeEnviar} onClick={() => void enviarAoChecker()}
                   title={editingField ? "Salve ou cancele a edição antes de enviar" : undefined}>
-                  {sending ? "Enviando ao Checker…" : "Confirmar e enviar ao Checker"}
+                  {sending ? "Enviando ao Checker…" : "Enviar para validação"}
                 </button>
               </div>
             </div>

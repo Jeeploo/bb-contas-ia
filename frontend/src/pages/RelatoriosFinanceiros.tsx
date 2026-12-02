@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { pageState } from '../api/cache';
+import { useResource } from '../components/ui';
+import { useCallback, useEffect, useMemo } from 'react';
 import {
   ArrowLeftRight, BarChart3, FileCheck2, Gauge, LayoutGrid, MapPin,
   TrendingUp, TriangleAlert, Trophy,
@@ -10,8 +12,8 @@ import { FilterPanel, type Rascunho, type Secao } from '../components/relatorios
 import { BotaoFiltrar, usePainelFiltros } from '../components/relatorios/PainelFiltros';
 import {
   FILTROS_PADRAO, getOpcoesFiltroFinanceiro, getRelatorioFinanceiro, mesmoPeriodo, normalizarLocal,
-  urlExportacao, periodoParaTexto, periodoValido, textoParaPeriodo,
-  type FiltrosFinanceiros, type OpcoesFiltroFinanceiro, type Periodo, type RelatorioFinanceiro, type TipoConta,
+  urlRelatorioFinanceiro, urlExportacao, periodoParaTexto, periodoValido, textoParaPeriodo,
+  type FiltrosFinanceiros, type OpcoesFiltroFinanceiro, type Periodo, type TipoConta,
 } from '../services/relatoriosService';
 import { brl, inteiro } from '../components/relatorios/format';
 import './relatorios.css';
@@ -69,20 +71,9 @@ function contarAtivos(r: Rascunho, padrao: Periodo) {
 
 export function RelatoriosFinanceiros() {
   const [params, setParams] = useSearchParams();
-  const [opcoes, setOpcoes] = useState<OpcoesFiltroFinanceiro | null>(null);
-  const [dados, setDados] = useState<RelatorioFinanceiro | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [carregando, setCarregando] = useState(true);
-  const [tentativa, setTentativa] = useState(0);
-
-  useEffect(() => {
-    let vivo = true;
-    getOpcoesFiltroFinanceiro()
-      .then((o) => { if (vivo) setOpcoes(o); })
-      .catch((e: unknown) => { if (vivo) { setErro(e instanceof Error ? e.message : 'Não foi possível carregar os filtros.'); setCarregando(false); } });
-    return () => { vivo = false; };
-  }, [tentativa]);
-
+  useEffect(() => { pageState.set('/relatorios/financeiros', params.toString()); }, [params]);
+  const opcoesResource = useResource(getOpcoesFiltroFinanceiro, '/relatorios/financeiros/filtros');
+  const opcoes = opcoesResource.data ?? null;
   const aplicado = useMemo(() => lerUrl(params, opcoes), [params, opcoes]);
   const padrao = FILTROS_PADRAO.periodo;
   const ativos = contarAtivos(aplicado, padrao);
@@ -91,17 +82,12 @@ export function RelatoriosFinanceiros() {
 
   const filtros: FiltrosFinanceiros = aplicado;
   const chaveFiltros = JSON.stringify({ ...filtros, secao: undefined });
-  useEffect(() => {
-    if (!opcoes) return;
-    let vivo = true;
-    setCarregando(true);
-    setErro(null);
-    getRelatorioFinanceiro(JSON.parse(chaveFiltros) as FiltrosFinanceiros)
-      .then((d) => { if (vivo) setDados(d); })
-      .catch((e: unknown) => { if (vivo) setErro(e instanceof Error ? e.message : 'Não foi possível carregar o relatório.'); })
-      .finally(() => { if (vivo) setCarregando(false); });
-    return () => { vivo = false; };
-  }, [chaveFiltros, opcoes, tentativa]);
+  const consulta = useMemo(() => JSON.parse(chaveFiltros) as FiltrosFinanceiros, [chaveFiltros]);
+  const carregar = useCallback(() => getRelatorioFinanceiro(consulta), [consulta]);
+  const resource = useResource(carregar, urlRelatorioFinanceiro(consulta), !!opcoes);
+  const dados = resource.data;
+  const erro = opcoesResource.error || resource.error;
+  const carregando = opcoesResource.loading || resource.loading;
 
   const aplicar = (r: Rascunho) => setParams(escreverUrl(normalizarLocal(r, opcoes!), padrao), { replace: true });
 
@@ -143,7 +129,7 @@ export function RelatoriosFinanceiros() {
       {erro && (
         <div className="rf-card rf-error" role="alert">
           <p>{erro}</p>
-          <button type="button" onClick={() => setTentativa((t) => t + 1)}>Tentar novamente</button>
+          <button type="button" onClick={opcoesResource.error ? opcoesResource.reload : resource.reload}>Tentar novamente</button>
         </div>
       )}
       {!dados && carregando && !erro && <p role="status" className="rf-status">Carregando relatório…</p>}
@@ -169,6 +155,8 @@ export function RelatoriosFinanceiros() {
                   <dt>Validadas</dt><dd>{inteiro(dados.situacoes.validada)}</dd>
                   <dt>Em processamento</dt><dd>{inteiro(dados.situacoes.em_processamento)}</dd>
                   <dt>Revisão necessária</dt><dd>{inteiro(dados.situacoes.revisao_necessaria)}</dd>
+                  <dt>Canceladas</dt><dd>{inteiro(dados.situacoes.cancelada)}</dd>
+                  <dt>Rejeitadas</dt><dd>{inteiro(dados.situacoes.rejeitada)}</dd>
                 </dl>}
                 {secao === 'inconsistencias' && <dl>
                   <dt>Faturas com bloqueio documental</dt><dd>{inteiro(dados.bloqueadas)}</dd>

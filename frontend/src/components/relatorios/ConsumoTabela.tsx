@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { usePageState } from '../../utils/usePageState';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, FileSearch } from 'lucide-react';
 import type { LinhaConsumo, TipoConsumo } from '../../services/consumoService';
 import { inteiro } from './format';
@@ -17,9 +18,12 @@ type Chave = 'prefixo' | 'nome' | 'ano' | 'mes' | 'consumo' | 'superPfx' | 'supe
 
 const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 
-export function ConsumoTabela({ linhas, tipo }: { linhas: LinhaConsumo[]; tipo: TipoConsumo }) {
-  const [ordem, setOrdem] = useState<{ chave: Chave; asc: boolean }>({ chave: 'prefixo', asc: true });
-  const [pagina, setPagina] = useState(1);
+export function ConsumoTabela({ linhas, tipo, consulta = '' }: { linhas: LinhaConsumo[]; tipo: TipoConsumo; consulta?: string }) {
+  const contexto = tipo + ':' + consulta;
+  const [ordem, setOrdem] = usePageState<{ chave: Chave; asc: boolean }>('consumo:ordem', () => ({ chave: 'prefixo', asc: true }));
+  const [paginacao, setPaginacao] = usePageState('consumo:pagina', () => ({ contexto, pagina: 1 }));
+  const setPagina = (pagina: number) => setPaginacao({ contexto, pagina });
+  const pagina = paginacao.contexto === contexto ? paginacao.pagina : 1;
 
   const colunas: { chave: Chave; titulo: string; numero?: boolean }[] = [
     { chave: 'prefixo', titulo: 'Prefixo' },
@@ -46,15 +50,15 @@ export function ConsumoTabela({ linhas, tipo }: { linhas: LinhaConsumo[]; tipo: 
     });
   }, [linhas, ordem, tipo]);
 
-  // Volta para a 1ª página quando os dados, o tipo ou a ordenação mudam.
-  useEffect(() => { setPagina(1); }, [linhas, tipo, ordem]);
-
   const totalPaginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
   const atual = Math.min(pagina, totalPaginas);
   const inicio = (atual - 1) * POR_PAGINA;
   const visiveis = ordenadas.slice(inicio, inicio + POR_PAGINA);
 
-  const ordenar = (chave: Chave) => setOrdem((o) => (o.chave === chave ? { chave, asc: !o.asc } : { chave, asc: true }));
+  const ordenar = (chave: Chave) => {
+    setOrdem(o => ({ chave, asc: o.chave === chave ? !o.asc : true }));
+    setPagina(1);
+  };
 
   if (!linhas.length) {
     return (

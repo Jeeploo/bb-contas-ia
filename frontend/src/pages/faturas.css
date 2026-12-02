@@ -13,8 +13,8 @@
 .status-fatura svg { flex: none; }
 .status-fatura--em_processamento { background: #fff4cc; color: #8a5a00; }
 .status-fatura--validada { background: #e3f6e8; color: #1e7b34; }
-.status-fatura--revisao_necessaria { background: #fde4e4; color: #c62828; }
-.status-fatura--desconhecido { background: #eef1f5; color: #5e6c80; }
+.status-fatura--rejeitada, .status-fatura--revisao_necessaria { background: #fde4e4; color: #c62828; }
+.status-fatura--cancelada, .status-fatura--desconhecido { background: #eef1f5; color: #5e6c80; }
 
 /* Status fixo à esquerda quando a tabela rola na horizontal. */
 .faturas-table th:first-child,

@@ -22,6 +22,8 @@ ESTADOS_FATURA = {
     'rejeitada_checker': 'revisao_necessaria',
     'em_revisao': 'revisao_necessaria',
     'revisao_cadastral_pendente': 'revisao_necessaria',
+    'cancelada': 'cancelada',
+    'rejeitada': 'rejeitada',
 }
 
 
@@ -54,9 +56,13 @@ def registros(session, prefixos, *, incluir_sem_prefixo=False):
             continue
         if conta:
             contas_vistas.add(conta.id_conta)
-        rows.append(linha(prefix, conta, documento, extraction))
+        if extraction and any(h.get('evento') in {'CALCULO_DEMO', 'DECISAO_CHECKER'}
+                              for h in extraction.historico_validacao_documental or []):
+            rows.append(linha(prefix, conta, documento, extraction))
+        elif conta and ordem_recente(conta):
+            rows.append(linha(prefix, conta, documento, extraction))
     for conta in por_conta.values():
-        if conta.id_conta not in contas_vistas:
+        if conta.id_conta not in contas_vistas and ordem_recente(conta):
             rows.append(linha(por_prefixo[conta.id_prefixo], conta))
     # Uma conta pode ter vários documentos. Prioriza a decisão aprovada, depois a versão mais recente.
     rows.sort(key=lambda r: (r['status'] == 'validada', r['data_confirmacao'] or r['atualizado_em']), reverse=True)
@@ -69,6 +75,11 @@ def registros(session, prefixos, *, incluir_sem_prefixo=False):
     return sorted(result, key=lambda r: r['data_confirmacao'] or r['atualizado_em'], reverse=True)
 
 
+def ordem_recente(conta):
+    return max((ordem for c in conta.calculos for ordem in c.ordens),
+               key=lambda ordem: ordem.id_ordem, default=None)
+
+
 def ultima_aprovacao(conta):
     return max((a for c in conta.calculos for ordem in c.ordens for a in ordem.aprovacoes
                 if a.decisao in {'aprovado', 'rejeitado'}),
@@ -78,16 +89,21 @@ def ultima_aprovacao(conta):
 def linha(prefix, conta, documento=None, extraction=None):
     history = extraction.historico_validacao_documental or [] if extraction else []
     status = extraction.situacao_validacao if extraction else conta.situacao
+    if conta and conta.situacao == 'cancelada':
+        status = 'cancelada'
     decision = evento(extraction, 'DECISAO_CHECKER') if extraction else None
     final = decision if status == 'confirmada_checker' and decision and decision.get('decisao') == 'aprovado' else {}
     calc = final.get('calculo') or ((evento(extraction, 'CALCULO_DEMO') or {}).get('calculo', {}) if extraction else {})
-    legacy = ultima_aprovacao(conta) if conta and not decision and not calc else None
-    if legacy:
-        ordem = legacy.ordem
-        status = 'confirmada_checker' if legacy.decisao == 'aprovado' else 'rejeitada_checker'
-        calc = {'valor_calculado': ordem.calculo.valor_calculado}
-        if legacy.decisao == 'aprovado':
-            final = {'usuario_nome': legacy.usuario.nome, 'data': legacy.data_hora.isoformat()}
+    if conta and not decision and not calc and status != 'cancelada':
+        legacy = ultima_aprovacao(conta)
+        ordem = legacy.ordem if legacy else ordem_recente(conta)
+        if ordem:
+            status = ordem.situacao
+            calc = {'valor_calculado': ordem.calculo.valor_calculado}
+            if legacy and status != 'cancelada':
+                status = 'confirmada_checker' if legacy.decisao == 'aprovado' else 'rejeitada'
+                if legacy.decisao == 'aprovado':
+                    final = {'usuario_nome': legacy.usuario.nome, 'data': legacy.data_hora.isoformat()}
     fields = {f.campo_identificado: f.valor_validado or f.valor_normalizado or f.valor_extraido
               for f in extraction.dados_extraidos} if extraction else {}
     fields.update({f['campo']: f['valor'] for f in final.get('campos', [])})
@@ -114,7 +130,7 @@ def linha(prefix, conta, documento=None, extraction=None):
         unidade_consumo={'energia': 'kWh', 'agua': 'm³'}.get(category, ''),
         status=ESTADOS_FATURA.get(status, 'em_processamento'),
         # A devolução do Checker permite correção. A rejeição de ordem é definitiva.
-        status_operacional='rejeitada' if legacy and legacy.decisao == 'rejeitado' else status,
+        status_operacional=status,
         solicitado_por=documento.usuario_contexto.nome if documento and documento.usuario_contexto else '',
         confirmado_por=final.get('usuario_nome', ''), data_confirmacao=final.get('data'),
         atualizado_em=atualizado,
@@ -233,7 +249,7 @@ class Consulta:
                  regiao: str = '', estado: str = '', cidade: str = '', agencia: str = '',
                  conta: Literal['agua', 'energia'] | None = None,
                  superintendencia: str = '', diretoria: str = '', id_prefixo: int | None = None,
-                 concessionaria: str = '', situacao: Literal['em_processamento', 'revisao_necessaria', 'validada'] | None = None,
+                 concessionaria: str = '', situacao: Literal['em_processamento', 'revisao_necessaria', 'validada', 'cancelada', 'rejeitada'] | None = None,
                  competencia_fatura: str | None = None):
         periodo_tipo = periodo_tipo or ('intervalo' if data_inicio or data_fim else 'mes' if mes else 'ano' if ano else 'todos')
         if periodo_tipo == 'todos':

@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.services.auth_demo import is_checker
 from app.api.dependencies import get_contexto_operacional, get_db
 from app.models import ExtracaoInteligente, NotificacaoLida, Usuario
-from app.services.jornada_demo import evento, impedido_de_decidir
+from app.services.jornada_demo import evento, JornadaDemoService
 from app.services.contexto_operacional import ContextoOperacionalService, escopo_documentos
 
 router = APIRouter(prefix='/notificacoes', tags=['Notificações'])
@@ -36,11 +36,12 @@ def aviso_vencimento(e, leituras):
 
 def notificacoes(session, contexto):
     usuario = session.get(Usuario, contexto.id_usuario)
-    checker = is_checker(usuario)
+    checker = is_checker(usuario, session)
     ids = [p.id_prefixo for p in ContextoOperacionalService(session).prefixos(contexto)]
     leituras = set(session.scalars(select(NotificacaoLida.evento).where(
         NotificacaoLida.id_usuario == contexto.id_usuario, NotificacaoLida.id_prefixo.in_(ids))))
     rows = []
+    jornada = JornadaDemoService(session)
     for e in session.scalars(select(ExtracaoInteligente).where(
             ExtracaoInteligente.id_prefixo_contexto.in_(ids),
             ExtracaoInteligente.documento.has(escopo_documentos(ids, contexto.id_usuario)))):
@@ -48,12 +49,14 @@ def notificacoes(session, contexto):
         maker = e.documento.id_usuario_contexto == contexto.id_usuario
         if not (checker or maker):
             continue
-        calculo = evento(e, 'CALCULO_DEMO') if e.situacao_validacao == 'processamento_concluido' else None
-        em_aberto = calculo or maker and e.situacao_validacao in {'rejeitada_checker', 'em_revisao'}
+        calculo = (evento(e, 'CALCULO_DEMO') if e.situacao_validacao == 'processamento_concluido'
+                   and evento(e, 'ENVIADO_PARA_VALIDACAO') else None)
+        em_aberto = calculo or (maker and e.situacao_validacao in {'rejeitada_checker', 'em_revisao'}
+                                 and evento(e, 'DECISAO_CHECKER'))
         if em_aberto and (aviso := aviso_vencimento(e, leituras)):
             rows.append(aviso)
         for i, h in enumerate(e.historico_validacao_documental or []):
-            if h == calculo and checker and not impedido_de_decidir(e.documento, contexto.id_usuario):
+            if h == calculo and checker and jornada.pode_decidir(e.documento, contexto):
                 tipo, titulo, detalhe = 'conferir', 'Fatura pronta para conferência', ''
             elif maker and h.get('evento') == 'DECISAO_CHECKER':
                 devolvida = h.get('decisao') == 'rejeitado'

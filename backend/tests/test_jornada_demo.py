@@ -306,18 +306,52 @@ class JornadaDemoTests(unittest.TestCase):
         with patch.object(settings, 'demo_mode', True):
             self.assertEqual(self.calculate(r)['valor_calculado'], '669.57')
 
-    def test_confirmacao_agregada_revalida_uma_vez_e_retorna_etapa3(self):
-        from app.services.validacao_documental import ValidacaoDocumentalService
+    def test_envio_atomico_e_idempotente(self):
         r = self.read()
-        original = ValidacaoDocumentalService.revalidar
-        with patch.object(ValidacaoDocumentalService, 'revalidar', autospec=True, side_effect=original) as validation:
-            j = self.req('post', f"documentos/{r['documento']['id_documento']}/confirmar-jornada",
-                         params={'id_usuario': 1}, json={'valores': {}, 'enviar': True})
-            self.assertEqual(validation.call_count, 1)
-        self.assertEqual(j['processamento']['extracao']['situacao_validacao'], 'validada')
-        self.assertTrue(all(f['situacao_validacao'] == 'validada' for f in j['processamento']['campos_encontrados']))
-        self.assertIsNone(j['calculo'])
+        doc_id = r['documento']['id_documento']
+        path = f'documentos/{doc_id}/confirmar-jornada'
+        params = {'id_usuario': 1}
+        self.req('post', path, params=params, json={'enviar': False})
+        draft = self.resume()
+        self.assertIsNone(draft['calculo'])
+        self.assertEqual(self.req('get', 'faturas', params=params), [])
+        self.req('post', path, 422, params=params, json={'enviar': True})
+        self.assertEqual(self.resume(), draft)
+        self.assertEqual(self.req('get', 'faturas', params=params), [])
+
+        self.profile()
+        sent = self.req('post', path, params=params, json={'enviar': True})
+        extraction = sent['processamento']['extracao']
+        self.assertEqual(extraction['situacao_validacao'], 'processamento_concluido')
+        self.assertEqual(sent['calculo']['situacao'], 'validado')
+        self.assertEqual(self.req('post', path, params=params, json={'enviar': True}), sent)
+        self.assertEqual(len(self.req('get', 'faturas', params=params)), 1)
+        events = [h.get('evento') for h in extraction['historico_validacao_documental']]
+        self.assertEqual(events.count('CALCULO_DEMO'), 1)
+        self.assertEqual(events.count('ENVIADO_MAKER'), 1)
         self.provider.interpretar_documento.assert_called_once()
+
+    def test_cancelamento_preserva_historico_e_remove_da_fila(self):
+        self.profile()
+        self.req('post', 'usuarios', 201, json=dict(matricula='C', nome='Checker',
+            funcao='checker', situacao='ativo', id_prefixo=1))
+        r = self.read()
+        doc_id = r['documento']['id_documento']
+        path = f'documentos/{doc_id}'
+        maker, checker = {'id_usuario': 1}, {'id_usuario': 2}
+        self.req('post', path + '/confirmar-jornada', params=maker, json={'enviar': True})
+        self.assertEqual(len(self.req('get', 'documentos/jornada/checker', params=checker)), 1)
+        self.req('post', path + '/cancelar-jornada', 204, params=maker)
+        self.assertEqual(self.req('get', 'documentos/jornada/checker', params=checker), [])
+        self.assertEqual(self.req('get', 'faturas', params=maker)[0]['status'], 'cancelada')
+        relatorio = self.req('get', 'relatorios/financeiros', params=maker)
+        self.assertEqual(relatorio['situacoes']['cancelada'], 1)
+        self.assertEqual(relatorio['kpis']['faturas']['valor'], 0)
+        jornada = self.req('get', path + '/jornada', params=maker)
+        history = jornada['processamento']['extracao']['historico_validacao_documental']
+        self.assertEqual(history[-1]['evento'], 'CANCELADO_MAKER')
+        self.assertEqual(history[-1]['papel'], 'maker')
+        self.req('post', path + '/confirmar-jornada', 403, params=maker, json={'enviar': True})
 
     def test_confirmacao_agregada_rollback_campo_invalido(self):
         r = self.read()
@@ -334,7 +368,7 @@ class JornadaDemoTests(unittest.TestCase):
         r=self.read(); self.confirm(r); self.calculate(r)
         id=r['documento']['id_documento']; path=f'documentos/{id}/decisao-checker'
         pendentes = self.req('get','faturas',params={'id_usuario':1})
-        self.assertEqual({f['id_fatura']: f['status'] for f in pendentes}, {1: 'em_processamento', id: 'em_processamento'})
+        self.assertEqual({f['id_fatura']: f['status'] for f in pendentes}, {id: 'em_processamento'})
         self.assertIsNone(pendentes[0]['data_confirmacao'])
         pendente = next(f for f in pendentes if f['id_fatura'] == id)
         vencimento = next(f['valor_normalizado'] for f in r['campos_encontrados']
@@ -392,7 +426,8 @@ class JornadaDemoTests(unittest.TestCase):
         self.assertEqual(Decimal(report['mensal'][0]['valor']),Decimal('700'))
         self.assertEqual(self.req('get','relatorios/resumo',params={'id_usuario':1,'tipo':'agua'})['quantidade'],0)
         self.assertEqual(self.req('get','relatorios/resumo',params={'id_usuario':1,'data_inicio':'2027-01-01'})['quantidade'],0)
-        history=self.resume()['processamento']['extracao']['historico_validacao_documental']
+        jornada = self.req('get', f'documentos/{id}/jornada', params={'id_usuario': 1})
+        history = jornada['processamento']['extracao']['historico_validacao_documental']
         self.assertEqual(len([h for h in history if h.get('evento')=='DECISAO_CHECKER']),2)
         self.assertTrue(any(h.get('evento')=='CORRIGIDO_MAKER' for h in history))
         self.provider.interpretar_documento.assert_called_once()

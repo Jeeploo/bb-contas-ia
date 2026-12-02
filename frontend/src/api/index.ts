@@ -7,6 +7,7 @@ export const api = {
     confirmarJornada: (id: number, valores: Record<string, string>, enviar: boolean, id_prefixo?: number) => request<JornadaPersistida>(`/documentos/${id}/confirmar-jornada`, {method:'POST', body:JSON.stringify({valores, enviar, id_prefixo})}),
     jornadaDocumento: (id: number) => request<JornadaPersistida>(`/documentos/${id}/jornada`),
     retomarJornada: () => request<JornadaPersistida>('/documentos/jornada/atual'),
+    cancelarJornada: (id: number) => request<void>(`/documentos/${id}/cancelar-jornada`, {method:'POST'}),
     novaFatura: (id: number) => request<void>(`/documentos/${id}/nova-fatura`, {method:'POST'}),
     calcularDocumento: (id: number) => request<ResultadoCalculo>(`/documentos/${id}/calcular-demo`, {method:'POST'}),
     filaChecker: () => request<JornadaPersistida[]>('/documentos/jornada/checker'),

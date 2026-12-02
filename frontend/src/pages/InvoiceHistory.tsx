@@ -1,9 +1,11 @@
 // Tela Faturas: filtros (período, ano, status, busca) aplicados em "Filtrar" e tabela com
 // pendências primeiro (revisão necessária → em processamento → validadas) e, em cada grupo,
 // o vencimento mais próximo primeiro.
-import { useSearchParams } from 'react-router-dom';
-import { useEffect, useMemo, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo } from 'react';
 import { Calendar, Layers } from 'lucide-react';
+import { pageState } from '../api/cache';
+import { usePageState } from '../utils/usePageState';
 import { api } from '../api';
 import { useResource, money } from '../components/ui';
 import { StatusBadge, getStatusFatura, type StatusFatura } from '../components/faturas/StatusFatura';
@@ -22,8 +24,10 @@ const STATUS: OpcaoFiltro<FiltroStatus>[] = [
   { valor: 'revisao_necessaria', rotulo: 'Revisão necessária' },
   { valor: 'em_processamento', rotulo: 'Em processamento' },
   { valor: 'validada', rotulo: 'Validada' },
+  { valor: 'rejeitada', rotulo: 'Rejeitada' },
+  { valor: 'cancelada', rotulo: 'Cancelada' },
 ];
-const PRIORIDADE: Record<StatusFatura['id'], number> = { revisao_necessaria: 0, em_processamento: 1, desconhecido: 2, validada: 3 };
+const PRIORIDADE: Record<StatusFatura['id'], number> = { revisao_necessaria: 0, em_processamento: 1, desconhecido: 2, validada: 3, rejeitada: 4, cancelada: 5 };
 
 const tipoLabel = (tipo: string) => tipo === 'agua' ? 'Água' : tipo === 'energia' ? 'Energia' : 'Não identificado';
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -34,18 +38,20 @@ const filtrosIniciais = (busca: string): Filtros => busca
   : { periodo: 'todos', ano: 'todos', status: 'todos', busca: '' };
 
 export function InvoiceHistory() {
-  const r = useResource(api.faturas);
+  const r = useResource(api.faturas, '/faturas');
+  const { key } = useLocation();
   const [params] = useSearchParams();
   const buscaUrl = params.get('busca') ?? '';
   // Rascunho = o que está nos campos; filtros = o que foi aplicado em "Filtrar".
-  const [rascunho, setRascunho] = useState(() => filtrosIniciais(buscaUrl));
-  const [filtros, setFiltros] = useState(rascunho);
+  const [rascunho, setRascunho] = usePageState('faturas:filtros-edicao', () => filtrosIniciais(buscaUrl));
+  const [filtros, setFiltros] = usePageState('faturas:filtros', () => rascunho);
   useEffect(() => {
-    if (!buscaUrl) return;
+    if (!buscaUrl || pageState.get('faturas:busca-url') === key) return;
+    pageState.set('faturas:busca-url', key);
     const f = filtrosIniciais(buscaUrl);
     setRascunho(f);
     setFiltros(f);
-  }, [buscaUrl]);
+  }, [buscaUrl, key, setRascunho, setFiltros]);
   const alterar = (p: Partial<Filtros>) => setRascunho(f => ({ ...f, ...p }));
 
   const linhas = useMemo(() => (r.data ?? []).map(f => ({

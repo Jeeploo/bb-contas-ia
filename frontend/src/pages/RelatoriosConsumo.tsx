@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { usePageState } from '../utils/usePageState';
+import { pageState } from '../api/cache';
+import { useResource } from '../components/ui';
+import { useCallback, useEffect, useMemo, type ComponentType } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Droplet, Leaf, Zap } from 'lucide-react';
 import { BotaoFiltrar, CampoPeriodo, CamposFatura, CamposLocal, PainelFiltros, usePainelFiltros } from '../components/relatorios/PainelFiltros';
@@ -6,10 +9,10 @@ import { SearchSelect } from '../components/relatorios/SearchSelect';
 import { ConsumoTabela, UNIDADE, formatarConsumo } from '../components/relatorios/ConsumoTabela';
 import {
   getOpcoesConsumo, getRelatorioConsumo,
-  type FiltrosConsumo, type OpcoesConsumo, type RelatorioConsumo, type TipoConsumo,
+  type FiltrosConsumo, type OpcoesConsumo, type TipoConsumo,
 } from '../services/consumoService';
 import {
-  PERIODO_PADRAO, mesmoPeriodo, normalizarLocal, urlExportacao, periodoMensal, periodoParaTexto, periodoValido, textoParaPeriodo, type Periodo,
+  PERIODO_PADRAO, mesmoPeriodo, normalizarLocal, urlRelatorioConsumo, urlExportacao, periodoMensal, periodoParaTexto, periodoValido, textoParaPeriodo, type Periodo,
 } from '../services/relatoriosService';
 import './relatorios.css';
 import './relatoriosConsumo.css';
@@ -69,21 +72,10 @@ const contarAtivos = (r: Rascunho, padrao: Periodo) => [
 
 export function RelatoriosConsumo() {
   const [params, setParams] = useSearchParams();
-  const [opcoes, setOpcoes] = useState<OpcoesConsumo | null>(null);
-  const [dados, setDados] = useState<RelatorioConsumo | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [carregando, setCarregando] = useState(true);
-  const [tentativa, setTentativa] = useState(0);
-  const [nivelComparativo, setNivelComparativo] = useState<'regiao' | 'estado'>('regiao');
-
-  useEffect(() => {
-    let vivo = true;
-    getOpcoesConsumo()
-      .then((o) => { if (vivo) setOpcoes(o); })
-      .catch((e: unknown) => { if (vivo) { setErro(e instanceof Error ? e.message : 'Não foi possível carregar os filtros.'); setCarregando(false); } });
-    return () => { vivo = false; };
-  }, [tentativa]);
-
+  useEffect(() => { pageState.set('/relatorios/consumo', params.toString()); }, [params]);
+  const opcoesResource = useResource(getOpcoesConsumo, '/relatorios/consumo/filtros');
+  const opcoes = opcoesResource.data ?? null;
+  const [nivelComparativo, setNivelComparativo] = usePageState<'regiao' | 'estado'>('consumo:nivel', () => 'regiao');
   const aplicado = useMemo(() => lerUrl(params, opcoes), [params, opcoes]);
   const painel = usePainelFiltros<Rascunho>(aplicado);
   const padrao = PERIODO_PADRAO;
@@ -91,17 +83,12 @@ export function RelatoriosConsumo() {
   // O tipo de consumo só troca a coluna exibida: não precisa buscar de novo.
   const { tipo, ...filtros } = aplicado;
   const chave = JSON.stringify(filtros);
-  useEffect(() => {
-    if (!opcoes) return;
-    let vivo = true;
-    setCarregando(true);
-    setErro(null);
-    getRelatorioConsumo(JSON.parse(chave) as FiltrosConsumo)
-      .then((d) => { if (vivo) setDados(d); })
-      .catch((e: unknown) => { if (vivo) setErro(e instanceof Error ? e.message : 'Não foi possível carregar o relatório.'); })
-      .finally(() => { if (vivo) setCarregando(false); });
-    return () => { vivo = false; };
-  }, [chave, opcoes, tentativa]);
+  const consulta = useMemo(() => JSON.parse(chave) as FiltrosConsumo, [chave]);
+  const carregar = useCallback(() => getRelatorioConsumo(consulta), [consulta]);
+  const resource = useResource(carregar, urlRelatorioConsumo(consulta), !!opcoes);
+  const dados = resource.data;
+  const erro = opcoesResource.error || resource.error;
+  const carregando = opcoesResource.loading || resource.loading;
 
   const aplicar = (r: Rascunho) => setParams(escreverUrl(normalizarLocal(r, opcoes!), padrao), { replace: true });
   const selecionarTipo = (t: TipoConsumo) => aplicar({ ...aplicado, tipo: t });
@@ -156,7 +143,7 @@ export function RelatoriosConsumo() {
       {erro && (
         <div className="rf-card rc-erro" role="alert">
           <p>{erro}</p>
-          <button type="button" onClick={() => setTentativa((t) => t + 1)}>Tentar novamente</button>
+          <button type="button" onClick={opcoesResource.error ? opcoesResource.reload : resource.reload}>Tentar novamente</button>
         </div>
       )}
       {!dados && carregando && !erro && <p role="status" className="rc-status">Carregando relatório…</p>}
@@ -214,7 +201,7 @@ export function RelatoriosConsumo() {
             </section>
           )}
 
-          <ConsumoTabela linhas={dados.linhas} tipo={tipo} />
+          <ConsumoTabela linhas={dados.linhas} tipo={tipo} consulta={chave} />
         </div>
       )}
     </div>

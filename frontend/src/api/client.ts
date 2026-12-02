@@ -1,3 +1,4 @@
+import { cachedRequest, clearSessionCache, invalidateResources } from './cache';
 import { apiBase } from './config';
 const base = apiBase(import.meta.env.VITE_API_URL);
 export class ApiError extends Error {
@@ -12,7 +13,8 @@ function detailMessage(value: unknown): string {
         return String(value.msg);
     return '';
 }
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function fetchJson<T>(path: string, options: RequestInit = {}): Promise<T> {
+    const sessionAtRequest = sessionGeneration;
     const headers = new Headers(options.headers);
     if (options.body && !(options.body instanceof FormData))
         headers.set('Content-Type', 'application/json');
@@ -33,7 +35,7 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
             throw new Error('A API retornou uma resposta inválida.');
     }
     if (!response.ok) {
-        if (response.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/login'))
+        if (response.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/login') && sessionAtRequest === sessionGeneration)
             window.dispatchEvent(new Event('bb-session-expired'));
         if (response.status >= 500) {
             throw new ApiError(response.status, 'O serviço não conseguiu concluir a operação. Tente novamente em instantes.');
@@ -44,6 +46,42 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     }
     return data as T;
 }
+let sessionGeneration = 0;
+export function resetSessionCache() {
+    sessionGeneration += 1;
+    clearSessionCache();
+}
+const formalResources = ['/faturas', '/relatorios/financeiros', '/relatorios/financeiros/filtros', '/relatorios/consumo/filtros', '/notificacoes', '/documentos/jornada/checker', '/contas_consumo'];
+function affectedResources(path: string, options: RequestInit) {
+    if (path.startsWith('/notificacoes/')) return ['/notificacoes'];
+    if (path === '/documentos/upload') return ['/documentos/jornada/atual'];
+    const action = path.match(/^\/documentos\/(\d+)\/([^/]+)$/);
+    if (action) {
+        const [, id, operation] = action;
+        const draft = ['/documentos/jornada/atual', `/documentos/${id}/jornada`];
+        if (operation === 'confirmar-jornada' && !JSON.parse(String(options.body)).enviar) return draft;
+        if (operation === 'decisao-checker')
+            return [...draft, ...formalResources, '/documentos/jornada/checker/historico', '/relatorios/resumo', '/relatorios/consumo'];
+        if (['confirmar-jornada', 'calcular-demo', 'cancelar-jornada'].includes(operation))
+            return [...draft, ...formalResources];
+        return draft;
+    }
+    if (/^\/(dados_extraidos|itens_extraidos|extracoes_inteligentes)\//.test(path))
+        return ['/documentos/jornada/atual'];
+    if (/^\/(ordens_pagamento|aprovacoes)(\/|$)/.test(path)) return [...formalResources, '/relatorios/resumo', '/relatorios/consumo', '/ordens_pagamento', '/aprovacoes'];
+    return [];
+}
+
+export function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+    if (!options.method || options.method === 'GET')
+        return cachedRequest(path, () => fetchJson<T>(path, options));
+    const generation = sessionGeneration;
+    return fetchJson<T>(path, options).then(value => {
+        if (generation === sessionGeneration) invalidateResources(affectedResources(path, options));
+        return value;
+    });
+}
+
 export async function listAll<T>(resource: string): Promise<T[]> {
     const result: T[] = [];
     const limit = 100;

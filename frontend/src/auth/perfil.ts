@@ -4,6 +4,7 @@ export const perfilChecker = (usuario?: UsuarioOperacional) => usuario?.permisso
 export const perfilMaker = (usuario?: UsuarioOperacional) => usuario?.permissoes.includes("maker") ?? false;
 
 const avataresDemo: Readonly<Record<string, string>> = {
+  "DEMO-apresentador": "/assets/avatar-demo.png",
   "DEMO-barbara": "/assets/avatar-demo-feminino.jpeg",
   "DEMO-camila": "/assets/avatar-demo-feminino.jpeg",
   "DEMO-fernanda": "/assets/avatar-demo-feminino.jpeg",

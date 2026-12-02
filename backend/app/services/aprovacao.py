@@ -37,7 +37,7 @@ class AprovacaoService(BaseService[Aprovacao, AprovacaoCreate, AprovacaoUpdate])
         if (ordem.id_usuario_criador == usuario.id_usuario
                 or str(usuario.id_usuario) in participantes_maker(ordem.calculo.conta.documentos)):
             raise SelfApprovalNotAllowedError("O criador não pode decidir sobre a própria ordem")
-        if 'auth_scope' in self.session.info and not is_checker(usuario):
+        if 'auth_scope' in self.session.info and not is_checker(usuario, self.session):
             raise ContextoOperacionalError('Operação exclusiva do Checker.')
         decision = decisao.strip().lower() if decisao is not None else None
         if decision == "aprovado":

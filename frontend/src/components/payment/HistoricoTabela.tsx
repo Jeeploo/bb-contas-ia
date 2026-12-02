@@ -45,7 +45,7 @@ export function linhasDeDecisoes(decisoes: DecisaoCheckerHistorico[]): LinhaHist
   return decisoes.map(h => ({
     chave: `${h.fatura}|${h.data_decisao}`, id_documento: h.id_documento, formato: h.formato, fatura: h.fatura, rodada: h.rodada,
     situacao: h.decisao === 'aprovado' ? 'aprovado' : 'rejeitado', tipo: tipoDe(h.tipo), competencia: h.competencia,
-    prefixo: h.prefixo, valor: h.valor, valor_calculado: h.valor_calculado, maker: h.maker, checker: h.checker,
+    prefixo: h.prefixo, valor: h.valor, valor_calculado: h.valor_calculado, maker: h.maker, checker: h.modo_apresentacao ? h.checker + " (apresentação)" : h.checker,
     motivo: h.motivo, observacao: h.observacao, data: h.data_decisao, campos: h.campos, itens: h.itens,
   }));
 }

@@ -1,29 +1,20 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { avatarUsuario, perfilChecker, perfilMaker } from "../../auth/perfil";
 import { useAuth } from "../../auth/AuthContext";
 import { api } from "../../api";
 import { errorMessage } from "../../api/client";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Settings, Search, FileText, CreditCard, BarChart3, ShieldCheck } from "lucide-react";
 import { Notificacoes } from "../notificacoes/Notificacoes";
 import { sortCheckerQueue } from "./CheckerQueue";
-import { ouvirFilaChecker } from "../../utils/checkerEventos";
+import { useResource } from "../ui";
 
-/** Quantidade de faturas aguardando o Checker (atualiza ao navegar e quando a fila muda). */
+/** Quantidade de faturas aguardando conferência no escopo do usuário. */
 function usePendenciasChecker() {
   const { session } = useAuth();
   const checker = perfilChecker(session?.usuario);
-  const { pathname } = useLocation();
-  const [total, setTotal] = useState(0);
-  const [versao, setVersao] = useState(0);
-  useEffect(() => ouvirFilaChecker(() => setVersao(v => v + 1)), []);
-  useEffect(() => {
-    if (!checker) { setTotal(0); return; }
-    let ativo = true;
-    api.filaChecker().then(f => { if (ativo) setTotal(sortCheckerQueue(f).length); }).catch(() => { /* contador é opcional */ });
-    return () => { ativo = false; };
-  }, [session?.usuario.id_usuario, pathname, versao, checker]);
-  return total;
+  const { data } = useResource(api.filaChecker, '/documentos/jornada/checker', checker);
+  return data ? sortCheckerQueue(data).length : 0;
 }
 
 export function Sidebar() {

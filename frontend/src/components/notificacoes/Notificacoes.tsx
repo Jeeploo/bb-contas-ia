@@ -5,7 +5,7 @@
 // conteúdo da página ficaria por cima dele.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Bell, CircleCheck, Clock, FileSearch, Undo2 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { perfilChecker } from '../../auth/perfil';
@@ -13,7 +13,7 @@ import {
   destinoDaNotificacao, listarNotificacoes, marcarComoLida, marcarTodasComoLidas,
   type Notificacao, type TipoNotificacao,
 } from '../../services/notificacoesService';
-import { ouvirFilaChecker } from '../../utils/checkerEventos';
+import { useResource } from '../ui';
 import { errorMessage } from '../../api/client';
 import './notificacoes.css';
 
@@ -60,20 +60,16 @@ function Item({ n, agora, onAbrir }: { n: Notificacao; agora: Date; onAbrir: (n:
 
 export function Notificacoes() {
   const { session } = useAuth();
-  const { pathname } = useLocation();
   const [erro, setErro] = useState("");
   const navigate = useNavigate();
   const [aberto, setAberto] = useState(false);
-  const [lista, setLista] = useState<Notificacao[]>([]);
+  const { data, error, revalidate } = useResource(listarNotificacoes, '/notificacoes');
+  const lista = data ?? [];
   const [filtro, setFiltro] = useState<'todas' | 'naoLidas'>('todas');
   const [pos, setPos] = useState({ top: 0, left: 0, width: LARGURA });
   const raiz = useRef<HTMLDivElement>(null);
   const sino = useRef<HTMLButtonElement>(null);
   const painel = useRef<HTMLDivElement>(null);
-
-  const carregar = useCallback(() => listarNotificacoes().then(dados => { setLista(dados); setErro(""); }).catch(e => setErro(errorMessage(e))), []);
-  useEffect(() => { void carregar(); }, [carregar, pathname, session?.usuario.id_usuario]);
-  useEffect(() => ouvirFilaChecker(() => { void carregar(); }), [carregar]);
 
   const posicionar = useCallback(() => {
     const r = sino.current?.getBoundingClientRect();
@@ -105,7 +101,7 @@ export function Notificacoes() {
   async function abrir(n: Notificacao) {
     try {
       if (!n.lida) await marcarComoLida(n.id);
-      await carregar();
+      setErro("");
       setAberto(false);
       navigate(destinoDaNotificacao(n));
     } catch (e) { setErro(errorMessage(e)); }
@@ -113,7 +109,7 @@ export function Notificacoes() {
   async function marcarTodas() {
     try {
       await marcarTodasComoLidas();
-      await carregar();
+      setErro("");
     } catch (e) { setErro(errorMessage(e)); }
   }
 
@@ -129,7 +125,7 @@ export function Notificacoes() {
     <div className="notif" ref={raiz}>
       <button ref={sino} type="button" className={`header-icon notif-sino${aberto ? ' is-open' : ''}`}
         aria-label={naoLidas ? `Notificações: ${naoLidas} não lidas` : 'Notificações'} aria-haspopup="dialog" aria-expanded={aberto}
-        onClick={() => { if (!aberto) void carregar(); setAberto(a => !a); }}>
+        onClick={() => { if (!aberto) revalidate(); setAberto(a => !a); }}>
         <Bell size={22} aria-hidden="true" />
         {naoLidas > 0 && <span className="notif-contador" aria-hidden="true">{naoLidas > 99 ? '99+' : naoLidas}</span>}
       </button>
@@ -138,7 +134,7 @@ export function Notificacoes() {
         <div ref={painel} className="notif-painel" role="dialog" aria-label="Notificações" tabIndex={-1}
           style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: `calc(100vh - ${pos.top + MARGEM}px)` }}>
           <div className="notif-cabecalho">
-            <h2>Notificações</h2>{erro && <p role="alert">{erro}</p>}
+            <h2>Notificações</h2>{(erro || error) && <p role="alert">{erro || error}</p>}
             <button type="button" className="notif-link" disabled={!naoLidas} onClick={() => void marcarTodas()}>Marcar como lidas</button>
           </div>
           <div className="notif-filtros" role="group" aria-label="Filtrar notificações">

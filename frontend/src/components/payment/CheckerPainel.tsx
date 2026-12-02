@@ -1,12 +1,12 @@
 // Tela Checker: uma tabela com as faturas pendentes de validação (fila) e as já decididas
 // (histórico), filtradas por status, período, ano e busca. Pendentes primeiro e, em cada grupo,
 // o vencimento mais próximo primeiro. Rodapé com o total exibido e "Exportar relatório" (CSV).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Calendar, Download, Info, Layers } from 'lucide-react';
 import { api } from '../../api';
 import { money, useResource } from '../ui';
 import { useAuth } from '../../auth/AuthContext';
-import { ouvirFilaChecker } from '../../utils/checkerEventos';
+import { usePageState } from '../../utils/usePageState';
 import { conferirItens, conferirValor, type ConferenciaValor } from '../../utils/conferencia';
 import { BarraFiltros, PERIODOS, anoAtual, noPeriodoEAno, opcoesAno, type Periodo } from '../filtros/BarraFiltros';
 import { DataVencimento, codigoFatura, dataVencimento } from '../faturas/Vencimento';
@@ -106,17 +106,10 @@ function LinhaDecidida({ linha: l, expanded, onToggle }: { linha: Linha; expande
 
 export function CheckerPainel() {
   const { session } = useAuth();
-  const fila = useResource(api.filaChecker);
-  const historico = useResource(api.historicoChecker);
-  const { reload: recarregarFila } = fila;
-  const { reload: recarregarHistorico } = historico;
-  // Uma decisão tira a fatura da fila e cria a linha no histórico: recarrega os dois.
-  const recarregar = useCallback(() => { recarregarFila(); recarregarHistorico(); }, [recarregarFila, recarregarHistorico]);
-  useEffect(() => ouvirFilaChecker(recarregar), [recarregar]);
-
-  // Rascunho = o que está nos campos; filtros = o que foi aplicado em "Filtrar".
-  const [rascunho, setRascunho] = useState(filtrosIniciais);
-  const [filtros, setFiltros] = useState(rascunho);
+  const fila = useResource(api.filaChecker, '/documentos/jornada/checker');
+  const historico = useResource(api.historicoChecker, '/documentos/jornada/checker/historico');
+  const [rascunho, setRascunho] = usePageState('checker:filtros-edicao', filtrosIniciais);
+  const [filtros, setFiltros] = usePageState('checker:filtros', () => rascunho);
   const alterar = (p: Partial<Filtros>) => setRascunho(f => ({ ...f, ...p }));
   const [aberta, setAberta] = useState<string | null>(null);
   const alternar = (chave: string) => setAberta(a => a === chave ? null : chave);
@@ -159,7 +152,7 @@ export function CheckerPainel() {
           </tr></thead>
           <tbody>
             {visiveis.map(l => l.journey
-              ? <CheckerInvoice key={l.chave} journey={l.journey} reload={recarregar} usuarioId={session?.usuario.id_usuario}
+              ? <CheckerInvoice key={l.chave} journey={l.journey} usuarioId={session?.usuario.id_usuario} modoApresentacao={session?.usuario.modo_apresentacao}
                   expanded={aberta === l.chave} onToggle={() => alternar(l.chave)} />
               : <LinhaDecidida key={l.chave} linha={l} expanded={aberta === l.chave} onToggle={() => alternar(l.chave)} />)}
             {!visiveis.length && <tr><td colSpan={COLUNAS_CHECKER} className="checker-vazio" role={carregando ? 'status' : undefined}>

@@ -86,7 +86,7 @@ export interface RelatorioFinanceiro {
   /** null = tipo de conta excluído pelo filtro "Tipo de conta". */
   kpis: { original: Indicador; total: Indicador; energia: Indicador | null; agua: Indicador | null; faturas: Indicador };
   ranking: ItemLocal[];
-  situacoes: Record<'validada' | 'em_processamento' | 'revisao_necessaria', number>;
+  situacoes: Record<'validada' | 'em_processamento' | 'revisao_necessaria' | 'cancelada' | 'rejeitada', number>;
   devolucoes: number;
   bloqueadas: number;
   horasAteAprovacao: number | null;
@@ -174,6 +174,7 @@ function consultaRelatorio(filtros: ConsultaRelatorio) {
   return p.toString();
 }
 
+export const urlRelatorioFinanceiro = (filtros: ConsultaRelatorio) => '/relatorios/financeiros?' + consultaRelatorio(filtros);
 export const urlRelatorioConsumo = (filtros: ConsultaRelatorio) => '/relatorios/consumo?' + consultaRelatorio(filtros);
 export function urlExportacao(filtros: ConsultaRelatorio, somenteConsumo = false) {
   const params = new URLSearchParams(consultaRelatorio(filtros));
@@ -182,4 +183,4 @@ export function urlExportacao(filtros: ConsultaRelatorio, somenteConsumo = false
 }
 
 export const getRelatorioFinanceiro = (filtros: FiltrosFinanceiros) =>
-  request<RelatorioFinanceiro>('/relatorios/financeiros?' + consultaRelatorio(filtros));
+  request<RelatorioFinanceiro>(urlRelatorioFinanceiro(filtros));

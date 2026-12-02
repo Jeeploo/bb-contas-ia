@@ -7,7 +7,6 @@ import { api } from '../../api';
 import { errorMessage } from '../../api/client';
 import { money } from '../ui';
 import { conferirValor, type ConferenciaValor } from '../../utils/conferencia';
-import { avisarFilaChecker } from '../../utils/checkerEventos';
 import { Vencimento, codigoFatura, dataVencimento } from '../faturas/Vencimento';
 import { Alert, DocumentaryAlerts } from './DocumentaryAlerts';
 import { DocumentViewer } from './DocumentViewer';
@@ -92,8 +91,8 @@ export function ConferenciaSelo({ c }: { c?: ConferenciaValor }) {
     : <span className="checker-conf erro" title={`Soma dos itens ${money(c.soma)} × valor da fatura ${money(c.total)}`}><TriangleAlert size={13} aria-hidden="true" /> Diferença {money(c.diferenca)}</span>;
 }
 
-export function CheckerInvoice({ journey, reload, expanded, onToggle, usuarioId }: {
-  journey: JornadaPersistida; reload: () => void; expanded: boolean; onToggle: () => void; usuarioId?: number;
+export function CheckerInvoice({ journey, expanded, onToggle, usuarioId, modoApresentacao }: {
+  journey: JornadaPersistida; expanded: boolean; onToggle: () => void; usuarioId?: number; modoApresentacao?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -105,12 +104,12 @@ export function CheckerInvoice({ journey, reload, expanded, onToggle, usuarioId 
     if (!result) return;
     if (decisao === 'rejeitado' && (!motivo || motivo === 'Outro' && !observacao.trim())) { setError('Informe o motivo da devolução. Para Outro, preencha a observação.'); return; }
     setBusy(true); setError('');
-    try { await api.decidirDocumento(result.documento.id_documento, decisao, observacao, motivo); reload(); avisarFilaChecker(); }
+    try { await api.decidirDocumento(result.documento.id_documento, decisao, observacao, motivo); }
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
   const status = checkerStatus(journey);
   const l = resumoLinha(journey);
-  const proprio = usuarioId !== undefined && l.makerId != null && Number(l.makerId) === usuarioId;
+  const proprio = !modoApresentacao && usuarioId !== undefined && l.makerId != null && Number(l.makerId) === usuarioId;
   const detalheId = `checker-detalhe-${l.id}`;
   return <>
     <tr className={expanded ? 'is-open' : undefined}>

@@ -213,7 +213,7 @@ def politica_revisao(extraction):
 def encaminhar_revisao(session, extraction, contexto=None):
     from app.services.exceptions import ContextoOperacionalError
     from app.services.jornada_demo import evento
-    if evento(extraction, 'CALCULO_DEMO'):
+    if extraction.situacao_validacao == 'cancelada' or evento(extraction, 'CALCULO_DEMO'):
         raise ContextoOperacionalError("Processamento já concluído")
     service = ValidacaoDocumentalService(session)
     service.revalidar(extraction, contexto)
@@ -224,7 +224,7 @@ def encaminhar_revisao(session, extraction, contexto=None):
     extraction.situacao_validacao = ("revisao_cadastral_pendente"
         if extraction.resultado_validacao_documental != "VALIDO" else "validada")
     extraction.historico_validacao_documental = [*extraction.historico_validacao_documental,
-        dict(evento="ENVIADO_PARA_VALIDACAO", id_usuario=contexto.id_usuario if contexto else extraction.id_usuario_contexto, data=datetime.now(timezone.utc).isoformat(),
+        dict(evento="ENVIADO_PARA_VALIDACAO", papel="maker", id_usuario=contexto.id_usuario if contexto else extraction.id_usuario_contexto, data=datetime.now(timezone.utc).isoformat(),
              situacao=extraction.situacao_validacao)]
     session.flush()
     return extraction

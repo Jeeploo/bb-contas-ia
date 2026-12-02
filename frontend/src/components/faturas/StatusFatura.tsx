@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import { CircleCheck, CircleDashed, HelpCircle, TriangleAlert } from 'lucide-react';
 
-export type StatusFaturaId = 'em_processamento' | 'validada' | 'revisao_necessaria';
+export type StatusFaturaId = 'em_processamento' | 'validada' | 'revisao_necessaria' | 'cancelada' | 'rejeitada';
 
 export interface StatusFatura {
   id: StatusFaturaId | 'desconhecido';
@@ -12,12 +12,16 @@ export interface StatusFatura {
 const ALIASES: Record<StatusFaturaId, string[]> = {
   em_processamento: ['em_processamento', 'processando', 'em_processo', 'pendente', 'pendente_checker', 'aguardando_checker'],
   validada: ['validada', 'validado', 'aprovada', 'aprovado', 'confirmada', 'confirmada_checker'],
-  revisao_necessaria: ['revisao_necessaria', 'revisao', 'reprovada', 'reprovado', 'rejeitada', 'rejeitado', 'devolvida'],
+  cancelada: ['cancelada'],
+  rejeitada: ['rejeitada', 'rejeitado'],
+  revisao_necessaria: ['revisao_necessaria', 'revisao', 'reprovada', 'reprovado', 'devolvida'],
 };
 const LABEL: Record<StatusFaturaId, string> = {
   em_processamento: 'Em processamento',
   validada: 'Validada',
   revisao_necessaria: 'Revisão necessária',
+  cancelada: 'Cancelada',
+  rejeitada: 'Rejeitada',
 };
 
 
@@ -33,6 +37,8 @@ const ICONE: Record<StatusFatura['id'], ComponentType<{ size?: number; strokeWid
   validada: CircleCheck,
   revisao_necessaria: TriangleAlert,
   desconhecido: HelpCircle,
+  cancelada: HelpCircle,
+  rejeitada: TriangleAlert,
 };
 
 export function StatusBadge({ status }: { status: StatusFatura }) {
